@@ -5,25 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#3a705e" />
     <title>公众号编辑器 · 本机工作台</title>
-    <link rel="stylesheet" href="/styles.css?v=20260914-1" />
+    <link rel="stylesheet" href="/styles.css?v=20261227-2" />
   </head>
   <body>
     <div class="app-shell">
       <header class="app-bar">
         <div class="document-titlebar">
-          <button class="icon-button" data-action="back" title="打开文章列表" aria-label="打开文章列表">‹</button>
+          <button class="articles-link" data-action="back" title="打开文章列表" aria-label="打开文章列表">文章</button>
+          <button class="new-document" data-action="new" title="新建文章" aria-label="新建文章">＋</button>
           <input id="document-title" class="document-title-input" value="" placeholder="输入文章标题…" aria-label="文章标题" maxlength="80" />
-          <span class="save-mode">实时保存</span>
           <span class="save-status" id="save-status">本机已保存</span>
-          <span class="sync-status" id="sync-status">微信未连接</span>
+          <span class="sync-status" id="sync-status" role="status">未同步</span>
         </div>
         <div class="bar-actions">
           <span class="auth-mode-label" id="auth-mode-label">访客模式 · 可复制</span>
           <button class="text-button auth-login-button" data-action="login">登录</button>
+          <button class="text-button" id="account-button" hidden>账号管理</button>
           <button class="text-button auth-logout-button" data-action="logout" hidden>退出</button>
           <button class="text-button" data-action="preview">预览</button>
-          <button class="outline-button" data-action="draft" title="打开草稿箱">草稿箱</button>
-          <button class="accent-button" data-action="review">发布</button>
+          <button class="outline-button" data-action="copy">复制公众号格式</button>
+          <a class="platform-link" id="review-platform-link" href="https://mp.weixin.qq.com/" target="_blank" rel="noopener noreferrer" hidden>去公众号 ↗</a>
+          <button class="accent-button" id="sync-action" data-action="sync">同步到公众号</button>
         </div>
       </header>
 
@@ -31,9 +33,10 @@
         <div class="toolbar-group history-group" aria-label="历史操作"><button class="icon-button" data-action="undo" title="撤销" aria-label="撤销">↶</button><button class="icon-button" data-action="redo" title="重做" aria-label="重做">↷</button></div>
         <span class="toolbar-divider"></span>
         <div class="toolbar-group" aria-label="Markdown 格式">
-          <button data-insert="# " title="一级标题">H1</button><button data-insert="## " title="二级标题">H2</button><button data-insert="### " title="三级标题">H3</button><span class="toolbar-divider"></span><button data-insert="**粗体**" title="粗体"><strong>B</strong></button><button data-insert="*斜体*" title="斜体"><em>I</em></button><button data-insert="&lt;u&gt;下划线&lt;/u&gt;" title="下划线"><u>U</u></button><button data-insert="> 引用" title="引用">“</button><button data-insert="[链接文字](https://)" title="链接">↗</button><button data-insert="- 列表项" title="列表">☷</button><button data-insert="1. 列表项" title="有序列表">☷</button><button data-insert="---" title="分割线">—</button><button data-insert="&#96;代码&#96;" title="行内代码">⌘</button>
+          <button data-insert="# " title="一级标题">H1</button><button data-insert="## " title="二级标题">H2</button><button data-insert="### " title="三级标题">H3</button><span class="toolbar-divider"></span><button data-insert="**粗体**" title="粗体"><strong>B</strong></button><button data-insert="*斜体*" title="斜体"><em>I</em></button><button data-insert="&lt;u&gt;下划线&lt;/u&gt;" title="下划线"><u>U</u></button><button data-insert="> 引用" title="引用">“</button><button data-insert="[链接文字](https://)" title="链接">↗</button><button data-insert="- 列表项" title="无序列表">☰</button><button data-insert="1. 列表项" title="有序列表">1.</button><button data-insert="---" title="分割线">—</button><button data-insert="&#96;代码&#96;" title="行内代码">&lt;/&gt;</button>
         </div>
         <span class="toolbar-spacer"></span>
+        <button type="button" class="wechat-entry" data-action="wechat-settings" aria-controls="settings-dialog">公众号配置<span>AppID / AppSecret</span></button>
         <div class="toolbar-group utility-group"><button class="icon-button" data-action="reload-preview" title="刷新预览" aria-label="刷新预览">⟳</button><button class="icon-button" data-action="settings" title="设置" aria-label="打开设置中心">⚙</button></div>
       </nav>
 
@@ -41,19 +44,32 @@
         <section class="writing-pane" aria-label="Markdown 编辑区">
           <div class="pane-header">
             <div class="pane-title"><h1>Markdown 原文</h1></div>
-            <div class="pane-header-actions"><button class="small-text-button active">编辑</button><button class="small-text-button" data-action="markdown-drawer">全屏</button></div>
+            <div class="pane-header-actions"><button class="small-text-button" data-action="markdown-drawer" aria-controls="canvas-panel">展开编辑</button></div>
           </div>
-          <div class="editor-surface"><div id="markdown-editor" class="markdown-editor" aria-label="CodeMirror Markdown 编辑器"></div><textarea id="markdown-input" spellcheck="false" aria-label="Markdown 原文"></textarea><span class="editor-fallback-note" id="editor-fallback-note" hidden>CodeMirror 资源未构建，当前使用兼容编辑区。</span></div>
-          <div class="writing-footer"><div class="writing-meta"><span>本机草稿</span><span class="footer-divider"></span><span id="word-count">0 字</span><span id="read-time">约 1 分钟</span></div><div class="writing-actions"><button class="footer-text-button" data-action="new">新建</button><button class="footer-text-button" data-action="copy">复制公众号格式</button><button class="footer-text-button" data-action="import">导入 Markdown</button><button class="footer-text-button" data-action="export-md">导出 Markdown</button><button class="footer-text-button" data-action="export-html">导出 HTML</button></div></div>
+          <div class="editor-surface"><textarea id="markdown-input" placeholder="开始写作，或粘贴 Markdown…" spellcheck="false" aria-label="Markdown 原文"></textarea></div>
+          <div class="writing-footer"><div class="writing-meta"><span id="word-count">0 字</span><span id="read-time">约 1 分钟</span></div><div class="writing-actions"><button class="footer-text-button" data-action="import">导入 Markdown</button><button class="footer-text-button" data-action="export-md">导出 Markdown</button><button class="footer-text-button" data-action="export-html">导出 HTML</button></div></div>
           <input id="md-file-input" type="file" accept=".md,.markdown,text/markdown,text/plain" hidden />
         </section>
 
-        <div class="workspace-splitter" id="workspace-splitter" role="separator" aria-label="调整编辑区与预览区宽度" aria-orientation="vertical" tabindex="0"></div>
-
-        <section class="canvas-panel" id="canvas-panel" aria-label="微信公众号预览区" hidden>
-          <div class="canvas-header device-toolbar" aria-label="文章预览工具栏 · 设备预览"><div class="canvas-title"><h2>文章预览</h2><span>微信公众号样式 · 右侧实时渲染</span></div><div class="canvas-actions"><span class="device-label">设备：iPhone 14</span><span class="device-metric">375 × 812</span><div class="zoom-control-group" aria-label="预览缩放"><button class="compact-control" data-action="zoom-out" aria-label="缩小预览">−</button><span class="zoom-label">100%</span><button class="compact-control" data-action="zoom-in" aria-label="放大预览">＋</button></div><button class="icon-button compact-icon" data-action="reload-preview" title="刷新预览" aria-label="刷新预览">⟳</button><button class="icon-button compact-icon" data-action="close-preview" title="收起预览" aria-label="收起预览">×</button></div></div>
-          <div class="device-stage" id="canvas-stage" tabindex="0" aria-label="文章预览画布"><div class="device-preview" id="preview-frame" data-preview-width="375"><div class="device-content"><div class="wechat-preview" id="wechat-preview"></div></div></div></div>
-          <div class="canvas-footer"><div class="canvas-footer-left"><span id="theme-select-label">模板：清晰阅读</span><span class="image-status" id="image-status">图片 0 · 未检查</span></div><div class="canvas-footer-right"><select id="theme-select" aria-label="选择模板"><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select><button class="footer-text-button" data-action="inspect-images">检查图片</button><button class="sync-button" id="sync-action" data-action="sync">立即同步</button></div></div>
+        <section class="canvas-panel" id="canvas-panel" aria-label="微信公众号预览区">
+          <div class="canvas-header device-toolbar" aria-label="文章预览工具栏 · 设备预览"><div class="canvas-title"><h2>文章预览</h2></div><div class="canvas-actions"><div class="width-switch" role="group" aria-label="微信公众号样式预览宽度">
+              <button class="width-button" data-width="fit" aria-pressed="true">自适应</button>
+              <button class="width-button" data-width="375" aria-pressed="false" title="375 像素手机预览">手机</button>
+            </div><div class="zoom-control-group" aria-label="预览缩放"><button class="compact-control" data-action="zoom-out" aria-label="缩小预览">−</button><span class="zoom-label">100%</span><button class="compact-control" data-action="zoom-in" aria-label="放大预览">＋</button></div><button class="icon-button compact-icon" data-action="close-preview" title="收起预览" aria-label="收起预览">×</button></div></div>
+          <div class="device-stage" id="canvas-stage" tabindex="0" aria-label="文章预览画布">
+            <div class="device-preview" id="preview-frame" data-preview-width="fit">
+              <div class="phone-chrome" aria-hidden="true">
+                <div class="phone-status">
+                  <time id="phone-time"></time><span class="phone-camera"></span>
+                  <span class="phone-indicators"><i></i><b></b></span>
+                </div>
+                <div class="phone-navigation"><span>‹</span>公众号<span>•••</span></div>
+              </div>
+              <div class="device-content"><div class="wechat-preview" id="wechat-preview"></div></div>
+              <div class="phone-home" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="canvas-footer"><div class="canvas-footer-left"><span class="image-status" id="image-status">图片 0 · 未检查</span></div><div class="canvas-footer-right"><button class="footer-text-button" type="button" id="theme-picker" aria-haspopup="dialog" aria-controls="theme-dialog"><span id="theme-select-label">清晰阅读</span> ⌃</button><select id="theme-select" aria-label="选择模板" hidden><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select><button class="footer-text-button" data-action="inspect-images">检查图片</button><button class="footer-text-button" data-action="draft">封面与同步设置</button></div></div>
         </section>
 
         <aside class="inspector-sidebar" id="component-inspector" aria-label="当前组件属性设置" hidden>
@@ -77,12 +93,36 @@
     <dialog id="login-dialog" class="modal login-modal">
       <form class="modal-card login-card" id="auth-login-form">
         <button class="modal-close" type="button" data-action="close-login" aria-label="关闭">×</button>
-        <div class="login-heading"><span class="login-kicker">云端能力</span><h2>登录编辑器</h2><p>不登录也能编辑、预览和复制公众号格式；登录后才会访问服务器文章、主题和微信草稿。</p></div>
-        <label>用户名<input id="auth-username" name="username" autocomplete="username" required /></label>
-        <label>密码<span class="password-field"><input id="auth-password" name="password" type="password" autocomplete="current-password" required /><button type="button" class="password-toggle" id="auth-password-toggle">显示</button></span></label>
+        <div class="login-heading"><h2>登录编辑器</h2></div>
+        <div class="login-methods" id="login-methods" role="group" aria-label="登录方式" hidden>
+          <button type="button" id="login-by-email" aria-pressed="false">邮箱验证码</button>
+          <button type="button" id="login-by-password" aria-pressed="true">密码登录</button>
+        </div>
+        <label id="email-address-label" hidden>邮箱<input id="login-email" type="email" autocomplete="email" maxlength="254" placeholder="输入常用邮箱" required disabled /></label>
+        <label id="email-code-label" hidden>验证码<span class="email-code-row">
+          <input id="login-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required disabled />
+          <button class="secondary-button" id="send-login-code" type="button">发送验证码</button>
+        </span></label>
+        <label id="username-label">用户名或邮箱<input id="auth-username" name="username" autocomplete="username" required /></label>
+        <label id="password-label">密码<span class="password-field"><input id="auth-password" name="password" type="password" autocomplete="current-password" required /><button type="button" class="password-toggle" id="auth-password-toggle">显示</button></span></label>
         <div class="login-error" id="auth-login-error" role="alert" hidden></div>
-        <div class="login-security-note">登录会创建一个 HttpOnly 会话 Cookie。AppSecret 不需要填在这里；公网部署请把它写入服务器的 `.env.local`，不要通过 HTTP 页面提交。</div>
-        <div class="modal-actions"><button type="button" class="secondary-button" data-action="open-register">注册邮箱账号</button><button type="button" class="secondary-button" data-action="close-login">继续访客模式</button><button class="primary-button" type="submit" id="auth-login-submit">登录并启用草稿同步</button></div>
+        <p class="login-security-note" role="status" id="account-hint"></p>
+        <button type="button" class="text-button" id="forgot-password" hidden>忘记密码？</button>
+        <div class="modal-actions"><button type="button" class="secondary-button" data-action="open-register" hidden>注册邮箱账号</button><button type="button" class="secondary-button" data-action="close-login">继续访客模式</button><button class="primary-button" type="submit" id="auth-login-submit">登录</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="password-dialog" class="modal login-modal">
+      <form class="modal-card login-card" id="password-form">
+        <div class="login-heading"><h2 id="password-heading">修改密码</h2></div>
+        <p id="password-guidance" class="login-security-note"></p>
+        <label>用户名或邮箱<input id="password-user" autocomplete="username" required></label>
+        <button id="email-recovery" class="secondary-button" type="button" hidden>发送邮箱验证码</button>
+        <label><span id="proof-label">当前密码</span><input id="password-proof" type="password" autocomplete="current-password" required></label>
+        <label>新密码<input id="password-new" type="password" maxlength="256" autocomplete="new-password" required></label>
+        <label>确认新密码<input id="password-repeat" type="password" autocomplete="new-password" required></label>
+        <p id="password-feedback" role="status"></p>
+        <div class="modal-actions"><button type="button" class="secondary-button" id="password-cancel">取消</button><button type="submit" class="primary-button">保存并重新登录</button></div>
       </form>
     </dialog>
 
@@ -103,13 +143,54 @@
       <form method="dialog" class="settings-card" id="settings-form">
         <div class="settings-header"><div><h2>设置中心</h2><p>统一管理编辑规则、品牌样式和微信公众号连接。</p></div><button class="modal-close" value="cancel" aria-label="关闭">×</button></div>
         <div class="settings-layout">
-          <nav class="settings-nav" aria-label="设置导航"><button type="button" class="settings-nav-item active" data-settings-section="basic">基础设置<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="rules">排版规则<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="brand">品牌样式<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="themes">主题管理<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="wechat">公众号配置<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="ai">AI 设置<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="shortcuts">快捷键<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="export">数据导出<span>›</span></button></nav>
+          <nav class="settings-nav" aria-label="设置导航"><button type="button" class="settings-nav-item active" data-settings-section="basic">基础设置<span>›</span></button>
+            <button type="button" class="settings-nav-item" data-settings-section="wechat">
+              公众号配置
+              <small>AppID / AppSecret</small>
+            </button>
+            <button type="button" class="settings-nav-item" data-settings-section="rules">排版规则<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="brand">品牌样式<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="themes">主题管理<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="ai">AI 设置<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="shortcuts">快捷键<span>›</span></button><button type="button" class="settings-nav-item" data-settings-section="export">数据导出<span>›</span></button></nav>
           <div class="settings-content">
-            <section class="settings-section active" data-settings-panel="basic"><div class="settings-section-heading"><div><h3>基础设置</h3><p>文章编辑和本机保存的默认行为。</p></div><span class="settings-badge">已保存</span></div><div class="settings-form-grid"><label>默认作者<input id="settings-author" value="Open WeChat Editor" maxlength="16" /></label><label>默认模板<select id="settings-default-theme"><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select></label><label>编辑器语言<select><option>简体中文</option><option>English</option></select></label><label>预览宽度<select><option>375px · 手机</option></select></label></div><div class="settings-section-divider"></div><label class="switch-row settings-switch"><span><strong>打开时恢复上次文章</strong><small>从本机浏览器自动恢复未完成内容</small></span><input type="checkbox" checked /><span class="switch-track"></span></label><label class="switch-row settings-switch"><span><strong>输入时自动保存</strong><small>编辑停止 780ms 后写入本机</small></span><input type="checkbox" checked /><span class="switch-track"></span></label></section>
+            <section class="settings-section active" data-settings-panel="basic"><div class="settings-section-heading"><div><h3>基础设置</h3><p>文章编辑和本机保存的默认行为。</p></div><span class="settings-badge">已保存</span></div><div class="settings-form-grid"><label>默认作者<input id="settings-author" value="Leila" maxlength="16" /></label><label>默认模板<select id="settings-default-theme"><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select></label><label>编辑器语言<select><option>简体中文</option><option>English</option></select></label></div><div class="settings-section-divider"></div><label class="switch-row settings-switch"><span><strong>打开时恢复上次文章</strong><small>从本机浏览器自动恢复未完成内容</small></span><input type="checkbox" checked /><span class="switch-track"></span></label><label class="switch-row settings-switch"><span><strong>输入时自动保存</strong><small>编辑停止 780ms 后写入本机</small></span><input type="checkbox" checked /><span class="switch-track"></span></label></section>
             <section class="settings-section" data-settings-panel="rules"><div class="settings-section-heading"><div><h3>排版规则</h3><p>控制公众号正文的固定字号、行高和安全间距。</p></div></div><div class="settings-form-grid"><label>正文大小<select><option>16px</option><option>15px</option><option>17px</option></select></label><label>正文行高<select><option>1.8</option><option>1.75</option><option>2.0</option></select></label><label>段落间距<select><option>16px</option><option>12px</option><option>20px</option></select></label><label>图片圆角<select><option>4px</option><option>0px</option><option>8px</option></select></label></div><div class="settings-preview"><h4>标题层级预览</h4><p>正文保持清晰的 16px 与 1.8 倍行高，适合手机长文阅读。</p><blockquote>重要观点使用浅色引用区块。</blockquote></div></section>
-            <section class="settings-section" data-settings-panel="brand"><div class="settings-section-heading"><div><h3>品牌样式</h3><p>用一套可复用的颜色和署名保持文章识别度。</p></div></div><div class="settings-form-grid"><label>主色<span class="color-control"><input type="color" value="#3a705e" /><input value="#3a705e" maxlength="7" /></span></label><label>正文色<span class="color-control"><input type="color" value="#252a2e" /><input value="#252a2e" maxlength="7" /></span></label><label>品牌名称<input value="Open WeChat Editor" /></label><label>作者署名<input value="Open WeChat Editor" /></label></div><div class="brand-preview"><span class="brand-preview-swatch" aria-hidden="true"></span><span><strong>Open WeChat Editor</strong><small>低饱和墨绿 · 清晰阅读</small></span></div></section>
+            <section class="settings-section" data-settings-panel="brand"><div class="settings-section-heading"><div><h3>品牌样式</h3><p>用一套可复用的颜色和署名保持文章识别度。</p></div></div><div class="settings-form-grid"><label>主色<span class="color-control"><input type="color" value="#3a705e" /><input value="#3a705e" maxlength="7" /></span></label><label>正文色<span class="color-control"><input type="color" value="#252a2e" /><input value="#252a2e" maxlength="7" /></span></label><label>品牌名称<input value="Open WeChat Editor" /></label><label>作者署名<input value="Leila" /></label></div><div class="brand-preview"><span class="brand-preview-swatch" aria-hidden="true"></span><span><strong>Open WeChat Editor</strong><small>低饱和墨绿 · 清晰阅读</small></span></div></section>
             <section class="settings-section" data-settings-panel="themes"><div class="settings-section-heading"><div><h3>主题管理</h3><p>内置主题只读；保存时会生成或递增自定义主题版本。</p></div><span class="settings-badge" id="theme-editor-status">未修改</span></div><div class="settings-form-grid"><label>编辑主题<select id="theme-editor-select" aria-label="选择编辑主题"></select></label><label>主题名称<input id="theme-editor-name" maxlength="80" placeholder="例如：我的编辑绿" /></label><label>主色<span class="color-control"><input id="theme-editor-primary" type="color" value="#176b5b" /><input id="theme-editor-primary-value" value="#176b5b" maxlength="7" /></span></label><label>正文色<span class="color-control"><input id="theme-editor-text" type="color" value="#252a2e" /><input id="theme-editor-text-value" value="#252a2e" maxlength="7" /></span></label><label>正文大小<select id="theme-editor-body-size"><option value="14">14px</option><option value="16">16px</option><option value="18">18px</option><option value="20">20px</option></select></label><label>行高<select id="theme-editor-line-height"><option value="1.6">1.6</option><option value="1.8">1.8</option><option value="2">2.0</option></select></label></div><label class="theme-json-label">主题 JSON<textarea id="theme-json" spellcheck="false" rows="11" aria-label="主题 JSON"></textarea></label><div class="theme-editor-actions"><button class="secondary-button" type="button" data-action="theme-reset">恢复当前版本</button><button class="secondary-button" type="button" data-action="theme-copy">复制为新主题</button><button class="primary-button" type="button" data-action="theme-save">保存主题</button></div><div class="settings-preview theme-live-preview" id="theme-live-preview"><strong>主题预览</strong><p>正文、引用和标题会按当前 JSON 即时渲染。</p><blockquote>这是一个安全的公众号阅读样式。</blockquote></div></section>
-            <section class="settings-section" data-settings-panel="wechat"><div class="settings-section-heading"><div><h3>公众号配置</h3><p>凭证只交给 Node 服务，不写入浏览器存储；公网部署请优先放入服务器 `.env.local`。</p></div><span class="settings-badge" id="settings-status">尚未测试</span></div><div class="wechat-setup-guide" aria-label="微信公众号接入步骤"><div class="wechat-setup-guide-heading"><strong>接入步骤</strong><span>本机服务端保存凭证</span></div><ol><li>在 <a href="https://ifconfig.me/ip" target="_blank" rel="noopener noreferrer">查看本机公网 IP</a> 页面复制 IPv4。</li><li>在 <a href="https://developers.weixin.qq.com/console/product/mp/wxa89b7304952bc85e?tab1=basicInfo" target="_blank" rel="noopener noreferrer">微信开发者控制台</a> 配置该 IPv4 到 IP 白名单，并获取 AppID / AppSecret。</li><li>回到本页填写 AppID 和 AppSecret，保存后点击“测试连接”。</li></ol><p>白名单填写运行 Node 服务电脑的公网 IPv4，不要填 127.0.0.1、内网地址、协议头或端口。AppSecret 只提交给本机服务端，不会写入浏览器存储。</p></div><div class="settings-form-grid"><label>微信公众号 AppID<input id="settings-app-id" autocomplete="off" placeholder="例如 wx123..." /></label><label>消息摘要<input id="settings-digest" value="" maxlength="120" placeholder="留空则取正文前 120 字" /></label><label class="span-two">微信公众号 AppSecret<input id="settings-app-secret" type="password" autocomplete="new-password" placeholder="仅 localhost / HTTPS 可提交" /><small class="field-note">已保存时显示掩码；点击输入框可替换密钥。公网 HTTP 会拒绝提交 AppSecret。</small></label><label class="span-two">封面永久 MediaID<input id="settings-thumb-media-id" placeholder="图文草稿必填" /><small class="field-note">填写微信素材库封面图片的永久 MediaID，不是图片 URL</small></label></div><div class="settings-form-grid"><label class="switch-row settings-switch"><span><strong>创建草稿后自动同步</strong><small>编辑停止 30 秒后只更新正文和正文图片</small></span><input id="settings-auto-sync" type="checkbox" /><span class="switch-track"></span></label><label>防抖时间<select id="settings-sync-delay"><option value="30000">30 秒</option><option value="15000">15 秒</option><option value="60000">60 秒</option></select></label></div><div class="diagnostic-panel" id="settings-diagnostic">尚未测试连接</div><div class="settings-help"><strong>接入提示</strong><span>请在微信公众平台配置服务器 IP 白名单，并使用永久素材 MediaID 作为封面。</span></div></section>
+            <section class="settings-section" data-settings-panel="wechat">
+              <div class="settings-section-heading">
+                <h3>公众号配置</h3>
+                <span class="settings-badge" id="settings-status" role="status">尚未测试</span>
+              </div>
+              <div class="wechat-setup-guide">
+                <button class="secondary-button" id="wechat-config-login" type="button" hidden>登录编辑器后填写公众号凭证</button>
+                <h4>1. 获取 AppID 和 AppSecret</h4>
+                <p>用管理员或开发者微信扫码登录 <a href="https://developers.weixin.qq.com/platform/" target="_blank" rel="noopener noreferrer">微信开发者平台 ↗</a>，在「我的业务」中选择「公众号」或「服务号」。打开目标账号的「基础信息」复制 AppID，再到「开发密钥」获取 AppSecret。</p>
+                <div class="wechat-credentials">
+                  <label>AppID（开发者 ID）
+                    <input id="settings-app-id" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="粘贴「基础信息」中的 AppID" />
+                  </label>
+                  <label>AppSecret（开发者密钥）
+                    <input id="settings-app-secret" type="password" autocomplete="new-password" placeholder="在「开发密钥」中启用后粘贴" />
+                  </label>
+                </div>
+                <p>已保存时显示掩码。微信不会再次显示旧密钥，遗失时请先与管理员确认，重置后其他接入服务也需更新。</p>
+
+                <h4>2. 添加服务器出口 IP 白名单</h4>
+                <p>在同一账号的「基础信息 → 开发密钥」中编辑「IP 白名单」。保留已有地址，另起一行粘贴下方 IP，在微信端保存并按提示确认。</p>
+                <div class="wechat-ip-row">
+                  <code id="wechat-ip-value" aria-label="服务器出口 IP"></code>
+                  <button type="button" id="copy-wechat-ip" class="secondary-button" aria-describedby="wechat-ip-hint">复制 IP</button>
+                </div>
+                <p id="wechat-ip-hint" role="status">请使用编辑器服务器访问微信接口的公网出口 IP。地址为空时，请联系部署者确认。</p>
+
+                <h4>3. 保存并测试</h4>
+                <p>点击底部「保存并测试连接」。显示「连接正常」即完成。只需保存并关闭时，点击「保存设置」。</p>
+                <div class="diagnostic-panel" id="settings-diagnostic" role="status">尚未测试连接</div>
+              </div>
+              <div class="settings-form-grid">
+                <label>消息摘要<input id="settings-digest" value="" maxlength="120" placeholder="留空则取正文前 120 字" /></label>
+                <label>封面永久 MediaID<input id="settings-thumb-media-id" placeholder="可选，也可为单篇文章上传封面" /></label>
+              </div>
+              <div class="settings-form-grid"><label class="switch-row settings-switch"><span><strong>恢复同步后自动更新</strong><small>本篇进入审核后将暂停自动更新</small></span><input id="settings-auto-sync" type="checkbox" /><span class="switch-track"></span></label><label>防抖时间<select id="settings-sync-delay"><option value="30000">30 秒</option><option value="15000">15 秒</option><option value="60000">60 秒</option></select></label></div>
+            </section>
             <section class="settings-section" data-settings-panel="ai"><div class="settings-section-heading"><div><h3>AI 设置</h3><p>AI 只辅助内容，不改变已经确认的排版规则。</p></div></div><label class="switch-row settings-switch"><span><strong>启用文案润色建议</strong><small>仅在手动点击时生成，不自动覆盖正文</small></span><input type="checkbox" checked /><span class="switch-track"></span></label><label>建议语气<select><option>克制、清晰、专业</option><option>温暖、叙事</option><option>简洁、直接</option></select></label><div class="settings-note">API Key 由部署者通过环境变量提供，前端不保存密钥。</div></section>
             <section class="settings-section" data-settings-panel="shortcuts"><div class="settings-section-heading"><div><h3>快捷键</h3><p>保持和常见 Markdown 编辑器一致。</p></div></div><div class="shortcut-list"><div><span>保存</span><kbd>⌘ S</kbd></div><div><span>撤销 / 重做</span><kbd>⌘ Z / ⇧ ⌘ Z</kbd></div><div><span>打开原文</span><kbd>⌘ E</kbd></div><div><span>插入二级标题</span><kbd>⌘ 2</kbd></div></div></section>
             <section class="settings-section" data-settings-panel="export"><div class="settings-section-heading"><div><h3>数据导出</h3><p>导出 Markdown、微信兼容 HTML 和本机配置。</p></div></div><div class="export-row"><div><strong>文章源文件</strong><small>Markdown 原文和本机保存时间</small></div><button class="small-button" data-action="export-md">导出 Markdown</button></div><div class="export-row"><div><strong>公众号兼容文件</strong><small>可复制或手动导入其他编辑器</small></div><button class="small-button" data-action="export-html">导出 HTML</button></div><div class="export-row"><div><strong>工作区配置</strong><small>不包含 AppSecret</small></div><button class="small-button" data-action="export-config">导出配置</button></div></section>
@@ -119,9 +200,58 @@
       </form>
     </dialog>
 
-    <dialog id="draft-dialog" class="modal draft-modal"><form method="dialog" class="modal-card draft-modal-card"><button class="modal-close" value="cancel" aria-label="关闭">×</button><h2 id="draft-dialog-title">创建微信草稿</h2><div class="draft-summary"><span>标题</span><strong id="draft-title">未命名文章</strong><span>模板</span><strong id="draft-theme">清晰阅读 · v1</strong><span>绑定</span><strong id="draft-media-id">尚未绑定</strong></div><div class="draft-warning"><span>!</span><p>确认后会调用官方草稿接口。草稿创建成功后，编辑器会绑定同一个 media_id，后续修改可更新草稿。</p></div><label class="check-row"><input id="draft-auto-sync" type="checkbox" checked />允许后续在编辑阶段自动更新同一个草稿</label><div class="modal-actions"><button class="secondary-button" value="cancel">取消</button><button class="secondary-button" id="delete-draft" type="button" data-action="delete-draft" hidden>删除已绑定草稿</button><button class="primary-button" id="confirm-draft" value="default">确认创建</button></div></form></dialog>
-    <dialog id="review-dialog" class="modal review-modal"><form method="dialog" class="modal-card review-card"><button class="modal-close" value="cancel" aria-label="关闭">×</button><div class="review-heading"><div><h2>发布前检查</h2><p>确认文章内容、封面和公众号配置后，再进入审核。</p></div><span class="review-state">草稿未提交</span></div><div class="review-summary"><div><span>文章标题</span><strong id="review-summary-title">未命名文章</strong></div><div><span>当前模板</span><strong id="review-summary-theme">清晰阅读</strong></div><div><span>同步状态</span><strong id="review-summary-sync">本机已保存</strong></div></div><div class="review-checklist"><label><input type="checkbox" checked />正文已完成，手机预览没有明显溢出</label><label><input type="checkbox" checked />标题、摘要和封面配置已确认</label><label><input type="checkbox" />创建草稿后允许继续自动同步</label></div><div class="review-note">进入审核后会暂停自动同步，微信后台的手工调整不会被覆盖。</div><div class="modal-actions"><button class="secondary-button" value="cancel">返回编辑</button><button class="secondary-button" id="resume-review" type="button" data-action="resume-review" hidden>恢复自动同步</button><button class="primary-button" data-action="confirm-review" value="default">进入审核</button></div></form></dialog>
-    <dialog id="articles-dialog" class="modal articles-modal"><form method="dialog" class="modal-card articles-card"><button class="modal-close" value="cancel" aria-label="关闭">×</button><div class="articles-heading"><div><h2>文章</h2><p>本机文章会保存到配置目录，离线时仍可从浏览器缓存恢复。</p></div><button class="primary-button" type="button" data-action="new-article">新建文章</button></div><label class="article-search"><span aria-hidden="true">⌕</span><input id="article-search" type="search" placeholder="搜索标题" aria-label="搜索文章标题" /></label><div class="article-list" id="article-list"><div class="article-list-empty">正在读取文章…</div></div></form></dialog>
-    <script type="module" src="/src/app.mjs?v=20260904-12"></script>
+    <dialog id="theme-dialog" class="modal" aria-labelledby="theme-title">
+      <form method="dialog" class="modal-card">
+        <button class="modal-close" aria-label="关闭">×</button>
+        <h2 id="theme-title">选择文章排版</h2>
+        <div id="theme-choices"></div>
+      </form>
+    </dialog>
+    <dialog id="draft-dialog" class="modal draft-modal"><form method="dialog" class="modal-card draft-modal-card"><button class="modal-close" value="cancel" aria-label="关闭">×</button><h2 id="draft-dialog-title">创建微信草稿</h2><div class="draft-summary"><span>标题</span><strong id="draft-title">未命名文章</strong><span>模板</span><strong id="draft-theme">清晰阅读 · v1</strong><span>绑定</span><strong id="draft-media-id">尚未绑定</strong></div><div class="draft-cover">
+      <label for="draft-cover-file">文章封面</label>
+      <img id="cover-preview" hidden alt="待使用的封面" style="width:100%;max-height:155px;object-fit:contain">
+      <div><button type="button" id="choose-cover">自动配图</button>
+      <button type="button" id="discard-cover" hidden>取消选图</button></div>
+      <input type="file" id="draft-cover-file" accept="image/jpeg,image/png,image/webp,image/avif">
+      <small>选择后上传至公众号永久素材库，居中裁剪为 900 × 383，最大 12 MB。</small>
+      <span id="draft-cover-status" role="status"></span>
+    </div><p id="draft-progress" class="review-note" role="status" aria-live="polite"></p>
+      <label class="check-row"><input id="draft-auto-sync" type="checkbox">恢复同步后，编辑时自动更新这篇微信草稿</label>
+      <div class="modal-actions">
+        <button class="secondary-button" value="cancel">返回编辑</button>
+        <button class="secondary-button" id="delete-draft" type="button" data-action="delete-draft" hidden>删除草稿</button>
+        <button class="secondary-button" id="draft-settings" type="button" hidden>公众号设置</button>
+        <button class="primary-button" id="confirm-draft" type="button">确认创建</button>
+      </div>
+    </form></dialog>
+    <dialog id="review-dialog" class="modal review-modal"><form method="dialog" class="modal-card review-card">
+      <button class="modal-close" value="cancel" aria-label="关闭">×</button>
+      <div class="review-heading"><h2 id="review-heading"></h2><span class="review-state"></span></div>
+      <div class="review-summary">
+        <div><span>文章标题</span><strong id="review-summary-title"></strong></div>
+        <div><span>当前模板</span><strong id="review-summary-theme"></strong></div>
+        <div><span>同步状态</span><strong id="review-summary-sync"></strong></div>
+      </div>
+      <div class="review-checklist"><p class="review-note" id="review-note" role="status"></p></div>
+      <div class="modal-actions">
+        <button class="secondary-button" value="cancel">返回编辑</button>
+        <button class="primary-button" id="resume-review" type="button" data-action="resume-review">恢复本篇同步</button>
+      </div>
+    </form></dialog>
+    <dialog id="articles-dialog" class="modal articles-modal" aria-labelledby="articles-title">
+      <form method="dialog" class="modal-card articles-card">
+        <header class="articles-heading">
+          <h2 id="articles-title">文章</h2>
+          <button class="primary-button" type="button" data-action="new-article">＋ 新建文章</button>
+          <button class="modal-close" value="cancel" aria-label="关闭文章列表" title="关闭">×</button>
+        </header>
+        <label class="article-search">
+          <input id="article-search" type="search" placeholder="搜索文章标题" aria-label="搜索文章标题" />
+        </label>
+        <p id="articles-notice" role="status" hidden></p>
+        <div class="article-list" id="article-list"></div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/app.mjs?v=20261227-2"></script>
   </body>
 </html>

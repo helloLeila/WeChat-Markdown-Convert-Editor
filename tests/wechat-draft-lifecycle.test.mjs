@@ -122,3 +122,57 @@ test('draft routes persist media id and lifecycle status without replacing media
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('concurrent creates share one submission and preserve the binding across edits', async (t) => {
+  const { createEditorServer } = await import('../scripts/start-wechat-editor.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'draft-parallel-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let calls = 0;
+  const { articleStore, syncService, handleApi } = createEditorServer({
+    configDirectory: directory,
+    wechatClientFactory: () => ({
+      async addDraft() {
+        calls++;
+        await articleStore.update(article.id, { markdown: '更新内容' });
+        return { media_id: 'new-id' };
+      },
+    }),
+  });
+  const article = await articleStore.create({ title: '测试' });
+  const payload = { title: '测试', content: '正文' };
+  const { task } = await syncService.enqueue({ articleId: article.id, payload });
+  await Promise.all([syncService.execute(task.id), syncService.execute(task.id)]);
+  const response = mockResponse();
+  await handleApi(mockRequest({ articleId: article.id, article: payload }), response, '/api/wechat/draft/add');
+  assert.equal(response.body.mediaId, 'new-id');
+  assert.equal(response.body.pending, true);
+  assert.equal(calls, 1);
+  assert.equal((await articleStore.get(article.id)).markdown, '更新内容');
+});
+
+test('interrupted or malformed create response blocks repeat creation across revisions', async (t) => {
+  const { createEditorServer } = await import('../scripts/start-wechat-editor.mjs');
+  const { createWeChatClient } = await import('../apps/wechat-editor/src/server/wechat-client.mjs');
+  for (const failure of ['disconnect', 'malformed', 'missing-id']) {
+    const directory = await mkdtemp(join(tmpdir(), 'draft-unknown-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    let calls = 0;
+    const client = createWeChatClient({
+      appId: 'mock', appSecret: crypto.randomUUID(),
+      async fetchImpl(url) {
+        if (url.includes('/cgi-bin/token')) return Response.json({ access_token: crypto.randomUUID() });
+        calls++;
+        if (failure === 'disconnect') throw new TypeError('fetch failed');
+        return new Response(failure === 'malformed' ? '<html>' : '{}');
+      },
+    });
+    const { articleStore, syncService } = createEditorServer({ configDirectory: directory, wechatClientFactory: () => client });
+    const article = await articleStore.create({ title: '原稿' });
+    const input = { articleId: article.id, payload: { title: '原稿', content: '正文' } };
+    const { task } = await syncService.enqueue(input);
+    await assert.rejects(syncService.executeWithRetry(task.id), { code: 'SUBMITTED_UNKNOWN' });
+    await articleStore.update(article.id, { title: '改稿' });
+    await assert.rejects(syncService.enqueue(input), { code: 'SUBMITTED_UNKNOWN' });
+    assert.equal(calls, 1);
+  }
+});

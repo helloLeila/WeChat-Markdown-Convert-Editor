@@ -56,3 +56,47 @@ test("mailer can send verification messages through a configured HTTP mail gatew
   assert.match(calls[0].options.headers.authorization, /gateway-token/);
   assert.match(calls[0].options.body, /123456/);
 });
+
+test('DirectMail uses verified TLS, single envelope recipient and explicit login purpose', async () => {
+  const { createMailer } = await import('../apps/wechat-editor/src/server/email/mailer.mjs');
+  const smtp = { region: '杭州', from: 'sender@example.org', password: crypto.randomUUID() };
+  const messages = [];
+  const mailer = createMailer({
+    smtp,
+    createTransport(options) {
+      assert.equal(options.host, 'smtpdm.aliyun.com');
+      assert.equal(options.port, 465);
+      assert.equal(options.secure, true);
+      assert.equal(options.tls.rejectUnauthorized, true);
+      assert.equal(options.auth.user, smtp.from);
+      return {
+        async sendMail(message) {
+          messages.push(message);
+          return { accepted: [message.to] };
+        },
+      };
+    },
+  });
+  const email = 'writer@example.org';
+  await mailer.sendVerificationCode({ email, code: '123456', purpose: '登录' });
+  assert.deepEqual(messages[0].envelope, { from: smtp.from, to: [email] });
+  assert.match(messages[0].text, /登录验证码/);
+});
+
+test('normal workspaces ignore global WeChat credentials and reject non-public image destinations', async t => {
+  const { createConfigStore } = await import('../apps/wechat-editor/src/server/config-store.mjs');
+  const { publicImageAddress } = await import('../apps/wechat-editor/src/server/media/public-image.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'config-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const environment = process.env;
+  try {
+    process.env = { ...environment, WECHAT_APP_ID: 'test-id', WECHAT_APP_SECRET: crypto.randomUUID() };
+    const store = createConfigStore({ directory, ownerId: 'user-test' });
+    assert.deepEqual((await store.getPublicConfig()).credentials, { appId: '', secretConfigured: false });
+  } finally {
+    process.env = environment;
+  }
+  for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.100.100.200', '::1']) {
+    await assert.rejects(publicImageAddress(new URL('https://example.org'), async () => ({ address })));
+  }
+});

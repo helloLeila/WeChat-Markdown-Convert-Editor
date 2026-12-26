@@ -60,6 +60,12 @@ export function createSyncTaskStore({ directory, maxAttempts = 3 } = {}) {
     async enqueue(input = {}) {
       return serial(async () => {
         const tasks = await readTasks(path);
+        const blocking = tasks.find((task) => task.articleId === input.articleId &&
+          ["submitted_unknown", "running", "retry_wait"].includes(task.status));
+        if (blocking?.status === "submitted_unknown") {
+          throw Object.assign(new Error("上次创建结果未知，请先核对微信草稿箱并绑定已有草稿。"), { code: "SUBMITTED_UNKNOWN", status: 409 });
+        }
+        if (blocking) throw Object.assign(new Error("文章正在同步，请稍后再试。"), { code: "SYNC_BUSY", status: 409 });
         const existing = tasks.find((task) => task.articleId === input.articleId && Number(task.revision) === Number(input.revision) && ACTIVE_STATES.has(task.status));
         if (existing) return { created: false, task: existing };
         const timestamp = now();

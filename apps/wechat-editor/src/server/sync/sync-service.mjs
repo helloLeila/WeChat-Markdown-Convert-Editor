@@ -27,7 +27,15 @@ export function createSyncService({ articleStore, taskStore, getClient, metadata
     return { ...result, article };
   }
 
-  async function execute(taskId) {
+  const active = new Map();
+  function execute(taskId) {
+    if (!active.has(taskId)) {
+      active.set(taskId, runTask(taskId).finally(() => active.delete(taskId)));
+    }
+    return active.get(taskId);
+  }
+
+  async function runTask(taskId) {
     const task = await taskStore.get(taskId);
     if (!task) return null;
     if (!["queued", "retry_wait"].includes(task.status)) return task;
@@ -54,6 +62,7 @@ export function createSyncService({ articleStore, taskStore, getClient, metadata
       } else {
         try {
           result = await client.addDraft(payload);
+          if (!result?.media_id) throw Object.assign(new Error("微信未返回草稿 ID。"), { code: "WECHAT_RESPONSE_UNKNOWN" });
         } catch (error) {
           if (isUnknownOutcome(error)) {
             submittedUnknown = true;
@@ -63,7 +72,12 @@ export function createSyncService({ articleStore, taskStore, getClient, metadata
         }
       }
       const current = await articleStore.get(article.id);
-      if (!current || Number(current.revision) !== Number(task.revision)) return taskStore.transition(task.id, "stale");
+      if (!current) return taskStore.transition(task.id, "stale");
+      if (Number(current.revision) !== Number(task.revision)) {
+        const mediaId = result?.media_id || article.wechat?.mediaId;
+        await articleStore.update(article.id, { wechat: { mediaId, status: "pending" } }, { bumpRevision: false });
+        return taskStore.transition(task.id, "stale", { mediaId });
+      }
       const mediaId = result?.media_id || article.wechat?.mediaId || null;
       await articleStore.update(article.id, { wechat: { ...(article.wechat || {}), mediaId, status: "synced", lastSyncError: null, retryable: false, syncedAt: new Date().toISOString() } });
       return taskStore.transition(task.id, "synced", { mediaId, revision: task.revision, result: { mediaId } });
@@ -114,17 +128,20 @@ export function createSyncService({ articleStore, taskStore, getClient, metadata
     if (!normalizedMediaId) throw Object.assign(new Error("人工收敛需要填写微信草稿 media_id。"), { code: "MEDIA_ID_REQUIRED", status: 400 });
     const article = await articleStore.get(task.articleId);
     if (!article) throw Object.assign(new Error("文章不存在。"), { code: "ARTICLE_NOT_FOUND", status: 404 });
-    if (Number(article.revision) !== Number(task.revision)) {
-      await taskStore.transition(task.id, "stale", { revision: task.revision });
-      throw Object.assign(new Error("文章已经产生新 revision，未知结果不能绑定到新版本。"), { code: "STALE_REVISION", status: 409 });
+    const newer = Number(article.revision) !== Number(task.revision);
+    if (newer) {
+      const remote = await (await getClient()).getDraft(normalizedMediaId);
+      if (!task.payload?.title || remote?.news_item?.[0]?.title !== task.payload.title) {
+        throw Object.assign(new Error("微信草稿标题与原提交记录不符。"), { code: "DRAFT_MISMATCH", status: 409 });
+      }
     }
     const now = new Date().toISOString();
     await articleStore.update(article.id, {
       wechat: {
         ...(article.wechat || {}),
         mediaId: normalizedMediaId,
-        status: "synced",
-        paused: false,
+        status: newer ? "pending" : "synced",
+        paused: newer,
         retryable: false,
         lastSyncError: null,
         syncedAt: now,

@@ -13,7 +13,8 @@ function replaceOpeningTag(source, tag, attributes) {
 function addStyleToTag(source, tag, attributes) {
   const pattern = new RegExp(`<${tag}\\b([^>]*)>`, 'gi');
   return source.replace(pattern, (full, existingAttributes) => {
-    if (/\bstyle\s*=/i.test(existingAttributes)) return full;
+    // Server-rendered HTML may already carry the previous theme.
+    existingAttributes = existingAttributes.replace(/\sstyle\s*=\s*(?:"[^"]*"|'[^']*')/i, '');
     return `<${tag} style="${attributes}"${existingAttributes}>`;
   });
 }
@@ -41,17 +42,36 @@ export function inlineWechatHtml(source = '', theme = {}) {
   const codeText = colorToken(theme, 'codeText', '#29463a');
   const tableHead = colorToken(theme, 'tableHead', '#eef6f1');
 
+  const editorial = theme.id === 'editorial-green';
+  const technical = theme.id === 'tech-blue';
+  const serif = "font-family:'Songti SC','STSong','SimSun',serif";
+  const title = editorial ? `text-align:center;letter-spacing:.06em;${serif}` : 'text-align:left';
+  const body = editorial ? `letter-spacing:.04em;${serif}` : 'letter-spacing:normal';
+  const width = numberToken(theme, 'heading2BorderWidth', 4);
+  let chapter = `padding-left:${width ? 11 : 0}px;border-left:${width}px solid ${primary};color:${heading};text-align:left`;
+  let quote = `padding:13px 15px;border-left:3px solid ${quoteBorder};border-radius:0 4px 4px 0;background:${quoteBg};font-size:14px;line-height:1.75`;
+  let divider = `margin:26px 0;border-top:1px solid ${border}`;
+  if (editorial) {
+    chapter = `padding:0;border:0;color:${primaryDark};${title}`;
+    quote = `padding:16px 12px;border:0;border-radius:0;border-top:1px solid ${quoteBorder};border-bottom:1px solid ${quoteBorder};background:transparent;font-size:16px;line-height:1.9;${serif}`;
+    divider = `width:48px;margin:36px auto;border-top:2px solid ${primary}`;
+  } else if (technical) {
+    chapter = `padding:8px 12px;border-left:${width}px solid ${primary};background:${tableHead};color:${primaryDark};text-align:left`;
+    quote = `padding:12px 14px;border:1px solid ${quoteBorder};border-radius:6px;background:${quoteBg};font-size:15px;line-height:1.65`;
+    divider = `margin:22px 0;border-top:1px dashed ${quoteBorder}`;
+  }
+
   let html = String(source);
-  html = replaceOpeningTag(html, 'h1', `margin:0 0 ${paragraph + 4}px;color:${heading};font-size:${h1Size}px;line-height:1.28;font-weight:700;text-align:left`);
-  html = replaceOpeningTag(html, 'h2', `margin:${section}px 0 13px;padding-left:11px;border-left:4px solid ${primary};color:${heading};font-size:${h2Size}px;line-height:1.35;font-weight:700;text-align:left`);
-  html = replaceOpeningTag(html, 'h3', `margin:23px 0 9px;color:${heading};font-size:${h3Size}px;line-height:1.5;font-weight:700;text-align:left`);
-  html = replaceOpeningTag(html, 'p', `margin:0 0 ${paragraph}px;color:${text};font-size:${bodySize}px;line-height:${lineHeight};text-align:left`);
+  html = replaceOpeningTag(html, 'h1', `margin:0 0 ${paragraph + 4}px;color:${heading};font-size:${h1Size}px;line-height:1.28;font-weight:700;${title}`);
+  html = replaceOpeningTag(html, 'h2', `margin:${section}px 0 13px;font-size:${h2Size}px;line-height:1.35;font-weight:700;${chapter}`);
+  html = replaceOpeningTag(html, 'h3', `margin:23px 0 9px;color:${technical ? primary : heading};font-size:${h3Size}px;line-height:1.5;font-weight:700;text-align:left;${body}`);
+  html = replaceOpeningTag(html, 'p', `margin:0 0 ${paragraph}px;color:${text};font-size:${bodySize}px;line-height:${lineHeight};text-align:left;${body}`);
   html = addStyleToTag(html, 'strong', `color:${primary};font-weight:750`);
   html = addStyleToTag(html, 'em', 'font-style:italic');
   html = addStyleToTag(html, 'u', 'text-decoration:underline');
   html = addStyleToTag(html, 'del', 'text-decoration:line-through');
   html = addStyleToTag(html, 'a', `color:${primaryDark};text-decoration:none`);
-  html = replaceOpeningTag(html, 'blockquote', `margin:20px 0;padding:13px 15px;border-left:3px solid ${quoteBorder};border-radius:0 4px 4px 0;background:${quoteBg};color:${quoteText};font-size:14px;line-height:1.75;text-align:left`);
+  html = replaceOpeningTag(html, 'blockquote', `margin:20px 0;color:${quoteText};text-align:left;${quote}`);
   html = replaceOpeningTag(html, 'figure', 'margin:21px 0 23px;text-align:center');
   html = replaceOpeningTag(html, 'figcaption', `margin-top:7px;color:${muted};font-size:${captionSize}px;line-height:1.5;text-align:center`);
   html = addStyleToTag(html, 'img', `display:block;max-width:100%;height:auto;margin:0 auto;border-radius:${imageRadius}px`);
@@ -64,6 +84,6 @@ export function inlineWechatHtml(source = '', theme = {}) {
   html = replaceOpeningTag(html, 'table', `width:100%;border-collapse:collapse;border-spacing:0;color:${text};font-size:14px;line-height:1.6;text-align:left`);
   html = replaceOpeningTag(html, 'th', `padding:8px 10px;border:1px solid ${border};background:${tableHead};color:${primaryDark};font-weight:700;text-align:left`);
   html = replaceOpeningTag(html, 'td', `padding:8px 10px;border:1px solid ${border};color:${text};vertical-align:top;text-align:left`);
-  html = replaceOpeningTag(html, 'hr', `height:1px;margin:26px 0;border:0;border-top:1px solid ${border};text-align:left`);
+  html = replaceOpeningTag(html, 'hr', `height:0;border:0;${divider}`);
   return html;
 }

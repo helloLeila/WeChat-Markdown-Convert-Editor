@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 const DEFAULT_API_BASE_URL = 'https://api.weixin.qq.com';
 const ERROR_HINTS = {
   40001: 'AppSecret 错误或 access_token 无效，请重新核对 AppID / AppSecret。',
@@ -25,10 +26,18 @@ async function readResponse(response) {
   try {
     body = JSON.parse(text);
   } catch {
-    body = { errcode: response.ok ? 0 : -1, errmsg: text || response.statusText };
+    throw Object.assign(new Error('微信返回了无法解析的响应。'), { code: 'WECHAT_INVALID_RESPONSE' });
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('微信响应格式异常。'), { code: 'WECHAT_INVALID_RESPONSE' });
   }
   if (!response.ok || (typeof body.errcode === 'number' && body.errcode !== 0)) {
     const error = new Error(ERROR_HINTS[body.errcode] || body.errmsg || `微信接口请求失败（HTTP ${response.status}）`);
+    const ip = body.errmsg?.match?.(/\b(?:\d{1,3}\.){3}\d{1,3}\b/)?.[0];
+    if (body.errcode === 40164 && isIPv4(ip || '')) {
+      error.egressIp = ip;
+      error.message = '请在公众号后台将出口 IP ' + ip + ' 加入白名单（40164）。';
+    }
     error.code = body.errcode ?? response.status;
     error.response = body;
     throw error;
@@ -36,7 +45,7 @@ async function readResponse(response) {
   return body;
 }
 
-export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_BASE_URL, fetchImpl = globalThis.fetch } = {}) {
+export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_BASE_URL, fetchImpl = globalThis.fetch, imageFetch = fetchImpl } = {}) {
   if (!fetchImpl) throw new Error('当前 Node.js 没有可用的 fetch');
   let cachedToken = null;
   const imageCache = new Map();
@@ -45,7 +54,8 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     if (cachedToken && cachedToken.expiresAt > Date.now() + 300_000) return cachedToken.value;
     if (!appId || !appSecret) throw new Error('尚未配置微信公众号 AppID / AppSecret');
     const url = `${apiBaseUrl}/cgi-bin/token?${encodeQuery({ appid: appId, secret: appSecret, grant_type: 'client_credential' })}`;
-    const body = await readResponse(await fetchImpl(url));
+    const body = await readResponse(await fetchImpl(url, { signal: AbortSignal.timeout(15000), redirect: 'error' }));
+    if (!body.access_token) throw new Error("微信未返回有效访问令牌。");
     cachedToken = { value: body.access_token, expiresAt: Date.now() + Math.max(60, Number(body.expires_in || 7200)) * 1000 };
     return cachedToken.value;
   }
@@ -53,11 +63,19 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
   async function jsonPost(path, payload) {
     const token = await accessToken();
     const url = `${apiBaseUrl}${path}?access_token=${encodeURIComponent(token)}`;
-    return readResponse(await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(payload),
-    }));
+    try {
+      return await readResponse(await fetchImpl(url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(20000),
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(payload),
+      }));
+    } catch (error) {
+      if (path === '/cgi-bin/draft/add' && (!error.response || (error.code >= 500 && error.code < 600))) {
+        throw Object.assign(new Error('未能确认微信是否收到创建请求。'), { code: 'WECHAT_RESPONSE_UNKNOWN' });
+      }
+      throw error;
+    }
   }
 
   function isWechatHostedImage(source) {
@@ -86,7 +104,7 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     let lastError;
     for (let attempt = 0; attempt <= IMAGE_RETRY_DELAYS.length; attempt += 1) {
       try {
-        response = await fetchImpl(source, { redirect: 'follow' });
+        response = await imageFetch(source, { redirect: 'follow' });
         if (response.ok) break;
         lastError = new Error(`HTTP ${response.status}`);
         if (response.status < 500 || attempt === IMAGE_RETRY_DELAYS.length) break;
@@ -139,7 +157,7 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     if (!/^https:\/\//i.test(source)) return { source, status: 'unsupported', message: '图片必须使用 HTTPS 公网地址。' };
     let response;
     try {
-      response = await fetchImpl(source, { method: 'HEAD', redirect: 'follow' });
+      response = await imageFetch(source, { method: 'HEAD', redirect: 'follow' });
     } catch (error) {
       return { source, status: 'unreachable', message: `${ERROR_HINTS.IMAGE_FETCH_FAILED}（${error.message}）` };
     }
@@ -177,7 +195,7 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     const token = await accessToken();
     const form = new FormData();
     form.append('media', new Blob([buffer], { type: contentType }), filename);
-    const url = `${apiBaseUrl}/cgi-bin/material/add_material?${encodeQuery({ access_token: token, type: 'thumb' })}`;
+    const url = `${apiBaseUrl}/cgi-bin/material/add_material?${encodeQuery({ access_token: token, type: 'image' })}`;
     const uploaded = await readResponse(await fetchImpl(url, { method: 'POST', body: form }));
     if (!uploaded.media_id) throw Object.assign(new Error('微信未返回封面永久素材 media_id。'), { code: 'THUMB_MEDIA_ID_MISSING' });
     return uploaded;
@@ -200,13 +218,7 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
       return jsonPost('/cgi-bin/draft/delete', { media_id: mediaId });
     },
     async getDraft(mediaId) {
-      const token = await accessToken();
-      const url = `${apiBaseUrl}/cgi-bin/draft/get?access_token=${encodeURIComponent(token)}`;
-      return readResponse(await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json; charset=utf-8' },
-        body: JSON.stringify({ media_id: mediaId }),
-      }));
+      return jsonPost('/cgi-bin/draft/get', { media_id: mediaId });
     },
     inspectImages,
   };

@@ -183,3 +183,236 @@ test('rejects cross-origin state-changing requests when an authenticated cookie 
     await stopServer(editor);
   }
 });
+
+test('owner password changes revoke sessions and recovery codes work once across restarts', async (t) => {
+  const { ownerPassword } = await import('../apps/wechat-editor/src/server/auth/owner-password.mjs');
+  const { randomUUID } = await import('node:crypto');
+  const directory = await mkdtemp(join(tmpdir(), 'owner-recovery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const username = 'owner';
+  const initial = randomUUID();
+  const changed = randomUUID();
+  const recovered = randomUUID();
+  const options = { configDirectory: directory, auth: { username, password: initial } };
+  let { editor } = await startServer(options);
+  const post = (path, body, headers = {}) => request(editor, '/api/auth/' + path, { method: 'POST', body: JSON.stringify(body), headers });
+  const login = (password) => post('login', { username, password });
+  const cookie = (await login(initial)).headers.get('set-cookie').split(';')[0];
+  assert.equal((await request(editor, '/api/auth/accounts')).status, 403);
+  assert.equal((await request(editor, '/api/auth/accounts', { headers: { cookie } })).status, 200);
+  assert.equal((await post('password', { currentPassword: initial, newPassword: changed }, { cookie })).status, 200);
+  assert.equal((await request(editor, '/api/auth/accounts', { headers: { cookie } })).status, 403);
+  editor = (await startServer(options)).editor;
+  assert.equal((await login(initial)).status, 401);
+  assert.equal((await login(changed)).status, 200);
+  const code = await ownerPassword(directory, username).issue();
+  const reset = () => post('reset', { username, code, newPassword: recovered });
+  assert.equal((await reset()).status, 200);
+  assert.equal((await reset()).status, 400);
+  assert.equal((await login(recovered)).status, 200);
+  assert.equal((await post('login', {}, { host: 'public.example' })).status, 403);
+});
+
+test('email recovery is isolated from registration and revokes the old password', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'email-reset-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sent = [];
+  const { editor } = await startServer({
+    configDirectory: directory, auth: { registrationEnabled: true, enabled: false },
+    mailer: { sendVerificationCode: async (item) => sent.push(item) },
+  });
+  const post = (path, body) => request(editor, '/api/auth/' + path, { method: 'POST', body: JSON.stringify(body) });
+  const email = 'verify@example.com';
+  const { randomUUID } = await import('node:crypto');
+  const password = randomUUID();
+  const newPassword = randomUUID();
+  await post('register/request', { email, password });
+  await post('register/verify', { email, code: sent[0].code });
+  await editor.auth.sendReset(email);
+  assert.equal((await post('reset', { username: email, code: sent[1].code, newPassword })).status, 200);
+  assert.equal((await post('login', { email, password })).status, 401);
+  assert.equal((await post('login', { email, password: newPassword })).status, 200);
+});
+
+async function emailFixture(t, auth = {}, mailer) {
+  const directory = await mkdtemp(join(tmpdir(), 'editor-login-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sent = [];
+  const options = {
+    configDirectory: directory,
+    auth: { emailLoginEnabled: true, enabled: false, ...auth },
+    mailer: mailer || { sendVerificationCode: async message => sent.push(message) },
+  };
+  const { editor } = await startServer(options);
+  const post = (path, data, headers = {}) => request(editor, '/api/auth/' + path, {
+    method: 'POST', body: JSON.stringify(data), headers,
+  });
+  return { editor, options, directory, sent, post };
+}
+
+test('email login creates only after proof, consumes concurrent attempts once and reuses active accounts', async t => {
+  const { editor, directory, sent, post } = await emailFixture(t);
+  const { createUserStore } = await import('../apps/wechat-editor/src/server/auth/user-store.mjs');
+  const users = createUserStore({ directory });
+  const email = 'Writer@example.org';
+  const issued = await post('email/request', { email });
+  assert.equal(issued.status, 202);
+  assert.deepEqual(Object.keys(await issued.json()).sort(), ['expiresAt', 'ok']);
+  assert.deepEqual(await users.summary(), { pending: 0, active: 0 });
+  assert.equal((await post('email/request', { email: 'another@example.org' })).status, 429);
+  assert.throws(() => editor.auth.throttle({ socket: { remoteAddress: '192.0.2.2' } }, email.toLowerCase()), { status: 429 });
+  const code = sent[0].code;
+  const results = await Promise.all([post('email/verify', { email, code }), post('email/verify', { email, code })]);
+  const success = results.filter(result => result.status === 200);
+  assert.equal(success.length, 1);
+  assert.equal((await post('email/verify', { email, code })).status, 400);
+  const cookie = success[0].headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly; SameSite=Lax/);
+  const session = await (await request(editor, '/api/auth/session', { headers: { cookie } })).json();
+  assert.equal(session.username, email.toLowerCase());
+  assert.equal((await post('login', { email, password: '' })).status, 401);
+  await editor.auth.requestEmailLogin(email);
+  const repeat = await post('email/verify', { email, code: sent[1].code });
+  assert.equal(repeat.status, 200);
+  assert.equal(session.workspaceId, (await users.getByEmail(email)).id);
+  assert.deepEqual(await users.summary(), { pending: 0, active: 1 });
+});
+
+test('pending password is discarded, active passwords survive and fixed owner email is reserved', async t => {
+  const { editor, directory, post, sent } = await emailFixture(t, {
+    enabled: true, username: 'owner@example.org', password: crypto.randomUUID(),
+  });
+  const { createUserStore } = await import('../apps/wechat-editor/src/server/auth/user-store.mjs');
+  const users = createUserStore({ directory });
+  const email = 'alice@example.org';
+  const password = crypto.randomUUID();
+  await users.createPending({ email, password });
+  await assert.rejects(editor.auth.requestEmailLogin('OWNER@example.org'), { status: 403 });
+  await editor.auth.requestEmailLogin(email);
+  const code = sent[0].code;
+  const login = await post('email/verify', { email, code });
+  assert.equal(login.status, 200);
+  assert.equal(await users.verifyCredentials(email, password), null);
+  await users.setPassword(email, password);
+  await editor.auth.requestEmailLogin(email);
+  assert.equal((await post('email/verify', { email, code: sent[1].code })).status, 200);
+  assert.ok(await users.verifyCredentials(email, password));
+  await editor.auth.sendReset(email);
+  assert.equal((await post('email/verify', { email, code: sent[2].code })).status, 400);
+});
+
+test('fixed owner and email users cannot read, forge ownership or write across workspaces', async t => {
+  const password = crypto.randomUUID();
+  const { editor, post, sent } = await emailFixture(t, { enabled: true, username: 'admin', password });
+  const owner = (await post('login', { username: 'admin', password })).headers.get('set-cookie');
+  const cookies = [owner];
+  for (const email of ['writer@example.org', 'reader@example.org']) {
+    await editor.auth.requestEmailLogin(email);
+    const response = await post('email/verify', { email, code: sent.at(-1).code });
+    cookies.push(response.headers.get('set-cookie'));
+  }
+  const access = (cookie, path, method = 'GET', data) => request(editor, '/api/' + path, {
+    method, headers: { cookie }, body: JSON.stringify(data),
+  });
+  const articles = [];
+  for (const cookie of cookies) {
+    const created = await access(cookie, 'articles', 'POST', { title: 'Private', ownerId: 'other' });
+    assert.equal(created.status, 201);
+    const { article } = await created.json();
+    assert.notEqual(article.ownerId, 'other');
+    articles.push(article);
+  }
+  for (const [i, cookie] of cookies.entries()) {
+    const { articles: visible } = await (await access(cookie, 'articles')).json();
+    assert.deepEqual(visible.map(article => article.id), [articles[i].id]);
+    for (const other of articles.filter(a => a.id !== articles[i].id)) {
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        assert.equal((await access(cookie, 'articles/' + other.id, method, {})).status, 404);
+      }
+      assert.equal((await access(cookie, 'sync/tasks', 'POST', { articleId: other.id, execute: false })).status, 404);
+    }
+  }
+  const headers = { cookie: cookies[2], 'x-editor-workspace': articles[1].ownerId };
+  assert.equal((await request(editor, '/api/config', { headers })).status, 409);
+  assert.equal((await access(cookies[1], 'auth/accounts')).status, 403);
+  assert.equal((await access(cookies[2], 'ai/cover', 'POST', {})).status, 403);
+  await access(owner, 'config', 'PUT', { credentials: { appId: 'test-owner', appSecret: crypto.randomUUID() } });
+  const config = await (await access(cookies[1], 'config')).json();
+  assert.deepEqual(config.credentials, { appId: '', secretConfigured: false });
+});
+
+test('email login fails closed without mail, rejects invalid recipients, cross-origin and failed delivery', async t => {
+  const email = 'alice@example.org';
+  const disabled = await emailFixture(t, {}, { sendUrl: '' });
+  assert.equal(disabled.editor.auth.features().emailLogin, false);
+  assert.equal((await disabled.post('email/request', { email })).status, 403);
+  assert.equal((await disabled.post('email/verify', { email })).status, 403);
+  let failedCode;
+  const { post } = await emailFixture(t, {}, {
+    sendVerificationCode: async ({ code }) => {
+      failedCode = code;
+      throw new Error('private transport detail');
+    },
+  });
+  assert.equal((await post('email/request', { email }, { host: 'localhost', origin: 'https://other.example' })).status, 403);
+  for (const invalid of ['a,b@example.com', 'a@example.com\nb@example.org', [email], 'a@example..org']) {
+    assert.equal((await post('email/request', { email: invalid })).status, 400);
+  }
+  const response = await post('email/request', { email });
+  assert.equal(response.status, 502);
+  assert.doesNotMatch(await response.text(), /private transport detail/);
+  assert.equal((await post('email/verify', { email, code: failedCode })).status, 400);
+});
+
+test('mail reservations survive restarts and concurrent recipients share the limit', async t => {
+  const { editor, options, sent } = await emailFixture(t, { mailLimit: 1 });
+  const results = await Promise.allSettled(['a', 'b'].map(name => editor.auth.requestEmailLogin(name + '@example.org')));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(sent.length, 1);
+  const restarted = await startServer(options);
+  await assert.rejects(restarted.editor.auth.requestEmailLogin('c@example.org'), { status: 429 });
+});
+
+test('members-only mode admits provisioned users and the owner, even with mail configured', async t => {
+  const { createUserStore } = await import('../apps/wechat-editor/src/server/auth/user-store.mjs');
+  const password = crypto.randomUUID();
+  const { editor, directory, post, sent } = await emailFixture(t, {
+    membersOnly: true, username: 'admin', password, registrationEnabled: true,
+  });
+  const store = createUserStore({ directory });
+  const members = ['first', 'second'].map(username => ({ username, password: crypto.randomUUID() }));
+  await assert.rejects(store.createMembers([...members, { username: 'ADMIN', password }], 'admin'));
+  assert.equal((await store.summary()).active, 0);
+  const created = await store.createMembers(members, 'admin');
+  assert.equal(created.length, 2);
+  assert.notEqual(created[0].id, created[1].id);
+  assert.ok(created.every(user => !('passwordHash' in user)));
+  await assert.rejects(store.createMembers(members, 'admin'));
+  const email = 'existing@example.org';
+  await store.signInVerified(email);
+  await store.setPassword(email, password);
+  assert.equal((await post('login', { username: email, password })).status, 401);
+  assert.equal((await post('email/request', { email })).status, 403);
+  assert.equal((await post('register/request', { email, password })).status, 403);
+  assert.equal((await post('reset/request', { email })).status, 403);
+  assert.equal(sent.length, 0);
+  assert.equal((await post('login', { username: 'admin', password })).status, 200);
+  const cookies = [];
+  for (const member of members) {
+    const login = await post('login', member);
+    assert.equal(login.status, 200);
+    cookies.push(login.headers.get('set-cookie'));
+  }
+  const headers = { cookie: cookies[0] };
+  assert.equal((await request(editor, '/api/auth/accounts', { headers })).status, 403);
+  const saved = await request(editor, '/api/articles', { method: 'POST', headers, body: JSON.stringify({ title: 'private' }) });
+  const { article } = await saved.json();
+  assert.equal(article.ownerId, created[0].id);
+  assert.equal((await request(editor, '/api/articles/' + article.id, { headers: { cookie: cookies[1] } })).status, 404);
+  const newPassword = crypto.randomUUID();
+  assert.equal((await post('password', { currentPassword: members[0].password, newPassword }, headers)).status, 200);
+  assert.equal((await request(editor, '/api/articles', { headers })).status, 401);
+  assert.equal((await post('login', members[0])).status, 401);
+  assert.equal((await post('login', { username: members[0].username, password: newPassword })).status, 200);
+  assert.equal((await post('login', members[1])).status, 200);
+});

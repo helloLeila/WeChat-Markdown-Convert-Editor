@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { isIPv4 } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,8 @@ import { createMetadataService } from '../apps/wechat-editor/src/server/ai/metad
 import { createCoverProcessor } from '../apps/wechat-editor/src/server/media/cover-processor.mjs';
 import { createSyncTaskStore } from '../apps/wechat-editor/src/server/sync/sync-task-store.mjs';
 import { createSyncService } from '../apps/wechat-editor/src/server/sync/sync-service.mjs';
-import { createMailer } from '../apps/wechat-editor/src/server/email/mailer.mjs';
+import { fetchPublicImage } from '../apps/wechat-editor/src/server/media/public-image.mjs';
+import { createMailer, readMailSettings } from '../apps/wechat-editor/src/server/email/mailer.mjs';
 import { renderArticle } from '../apps/wechat-editor/src/server/render-service.mjs';
 
 const root = resolve(fileURLToPath(new URL('../apps/wechat-editor/', import.meta.url)));
@@ -26,10 +28,11 @@ const mimeTypes = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
 };
 
-async function readBody(request, limit = 2 * 1024 * 1024) {
+async function readBytes(request, limit) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
@@ -37,7 +40,11 @@ async function readBody(request, limit = 2 * 1024 * 1024) {
     if (size > limit) throw Object.assign(new Error('请求体过大'), { code: 'PAYLOAD_TOO_LARGE' });
     chunks.push(chunk);
   }
-  const raw = Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+async function readBody(request, limit = 2 * 1024 * 1024) {
+  const raw = (await readBytes(request, limit)).toString('utf8');
   if (!raw) return {};
   try {
     return JSON.parse(raw);
@@ -68,8 +75,7 @@ function isSameOriginRequest(request) {
   if (!origin) return true;
   try {
     const originUrl = new URL(String(origin));
-    const forwarded = request.headers?.['x-forwarded-proto'] || request.headers?.['X-Forwarded-Proto'];
-    const protocol = forwarded ? String(forwarded).split(',')[0].trim().toLowerCase() : (request.socket?.encrypted ? 'https' : 'http');
+    const protocol = isSecureRequest(request) ? 'https' : 'http';
     return originUrl.host.toLowerCase() === String(request.headers?.host || '').toLowerCase() && originUrl.protocol === `${protocol}:`;
   } catch {
     return false;
@@ -82,30 +88,33 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
   const imageProvider = createAiImageProvider();
   const coverProcessor = createCoverProcessor();
   const metadataService = createMetadataService({ textProvider, imageProvider, coverProcessor });
-  const mailer = createMailer(mailerOptions || {});
+  const smtp = mailerOptions ? null : readMailSettings(baseConfigStore.directory);
+  const mailer = createMailer(mailerOptions || { smtp });
   const userStore = userStoreOption || createUserStore({ directory: baseConfigStore.directory });
   const verificationStore = verificationStoreOption || createVerificationStore({ directory: baseConfigStore.directory });
-  const auth = createAuth({ ...(authOptions || {}), userStore, verificationStore, mailer });
+  const auth = createAuth({ ...(smtp ? { emailLoginEnabled: true } : {}), ...authOptions, directory: baseConfigStore.directory, userStore, verificationStore, mailer });
   const workspaceCache = new Map();
 
   function createWorkspace(ownerId = null) {
     const configStore = ownerId ? createConfigStore({ directory: baseConfigStore.directory, ownerId }) : baseConfigStore;
-    const articleStore = createArticleStore({ directory: baseConfigStore.directory, ownerId: ownerId ?? undefined });
+    const articleStore = createArticleStore({ directory: baseConfigStore.directory, ownerId });
     const themeStore = createThemeStore({ directory: ownerId ? join(baseConfigStore.directory, 'users', ownerId) : baseConfigStore.directory, builtinDirectory: join(root, 'themes') });
     const taskStore = ownerId ? createSyncTaskStore({ directory: join(baseConfigStore.directory, 'users', ownerId) }) : createSyncTaskStore({ directory: baseConfigStore.directory });
     async function getClient() {
       const { settings, credentials } = await configStore.load();
-      return wechatClientFactory({ appId: credentials.appId, appSecret: credentials.appSecret, apiBaseUrl: settings.apiBaseUrl });
+      return wechatClientFactory({ appId: credentials.appId, appSecret: credentials.appSecret, apiBaseUrl: settings.apiBaseUrl, ...(ownerId ? { imageFetch: fetchPublicImage } : {}) });
     }
-    const syncService = createSyncService({ articleStore, taskStore, getClient, metadataService, coverProcessor, mailer });
+    const syncService = createSyncService({
+      articleStore, taskStore, getClient,
+      ...(ownerId ? {} : { metadataService, coverProcessor, mailer }),
+    });
     return { ownerId, configStore, articleStore, themeStore, taskStore, syncService, getClient };
   }
 
   const baseWorkspace = createWorkspace(null);
   workspaceCache.set('__base__', baseWorkspace);
 
-  function workspaceFor(request) {
-    const session = auth.inspect(request);
+  function workspaceFor(session) {
     const ownerId = session.authenticated && session.ownerId && !String(session.ownerId).startsWith('legacy:') ? session.ownerId : null;
     if (!ownerId) return baseWorkspace;
     const key = `owner:${ownerId}`;
@@ -115,13 +124,13 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
 
   async function updateArticleWechat(workspace, articleId, patch) {
     if (!articleId) return null;
-    return workspace.articleStore.update(articleId, { wechat: patch }, { ownerId: workspace.ownerId ?? undefined });
+    return workspace.articleStore.update(articleId, { wechat: patch }, { ownerId: workspace.ownerId });
   }
 
   async function updateArticlesByMediaId(workspace, mediaId, patch) {
-    const articles = await workspace.articleStore.list({ ownerId: workspace.ownerId ?? undefined });
+    const articles = await workspace.articleStore.list({ ownerId: workspace.ownerId });
     const matches = articles.filter((article) => article.wechat?.mediaId === mediaId);
-    for (const article of matches) await workspace.articleStore.update(article.id, { wechat: patch }, { ownerId: workspace.ownerId ?? undefined });
+    for (const article of matches) await workspace.articleStore.update(article.id, { wechat: patch }, { ownerId: workspace.ownerId });
     return matches.length;
   }
 
@@ -137,14 +146,72 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
   async function handleApi(request, response, pathname) {
     try {
       if (request.method === 'GET' && pathname === '/api/health') {
-        json(response, 200, { ok: true, authEnabled: auth.enabled() });
+        const ip = process.env.WECHAT_EGRESS_IP?.trim();
+        json(response, 200, { ok: true, authEnabled: auth.enabled(), ...(isIPv4(ip || '') ? { wechatEgressIp: ip } : {}) });
+        return true;
+      }
+
+      const session = auth.inspect(request);
+      const workspaceId = session.ownerId?.startsWith('legacy:') ? 'owner' : session.ownerId;
+      const expected = request.headers?.['x-editor-workspace'];
+      if (expected && expected !== (workspaceId || 'guest')) {
+        json(response, 409, { ok: false, code: 'SESSION_CHANGED', message: '登录账号已变更，请刷新页面。' });
         return true;
       }
 
       if (request.method === 'GET' && pathname === '/api/auth/session') {
-        const session = auth.inspect(request);
-        json(response, 200, { ok: true, authenticated: session.authenticated, ...(session.username ? { username: session.username } : {}) });
+        json(response, 200, { ok: true, authenticated: session.authenticated, ...(session.username ? { username: session.username, workspaceId } : {}) });
         return true;
+      }
+
+      if (request.method === 'GET' && pathname === '/api/auth/features') {
+        json(response, 200, { ok: true, ...auth.features() });
+        return true;
+      }
+
+      if (request.method === 'GET' && pathname === '/api/auth/accounts') {
+        if (!session.ownerId?.startsWith('legacy:')) {
+          json(response, 403, { ok: false, message: '仅固定账号可查看。' });
+          return true;
+        }
+        json(response, 200, { ok: true, ...await userStore.summary() });
+        return true;
+      }
+
+      if (request.method === 'POST' && pathname.startsWith('/api/auth/')) {
+        if (!isSameOriginRequest(request)) throw Object.assign(new Error('请求来源不匹配。'), { status: 403 });
+        const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress);
+        const local = loopback && (!request.headers?.host || isLocalHost(request));
+        if (!local && !isSecureRequest(request)) {
+          throw Object.assign(new Error('请使用 HTTPS 登录。'), { status: 403 });
+        }
+        if (pathname === '/api/auth/email/request') {
+          const body = await readBody(request, 4096);
+          if (!auth.features().emailLogin) throw Object.assign(new Error('邮箱验证码登录尚未开启。'), { status: 403 });
+          auth.throttle(request, body.email);
+          const { expiresAt } = await auth.requestEmailLogin(body.email);
+          json(response, 202, { ok: true, expiresAt });
+          return true;
+        }
+        if (pathname === '/api/auth/email/verify') {
+          const body = await readBody(request, 4096);
+          const result = await auth.verifyEmailLogin(request, body.email, body.code);
+          json(response, 200, { ok: true, authenticated: true, username: result.username }, { 'Set-Cookie': result.setCookie });
+          return true;
+        }
+        if (pathname === '/api/auth/reset/request') {
+          const body = await readBody(request, 4096);
+          if (auth.features().emailReset) auth.throttle(request, body.email);
+          await auth.sendReset(body.email);
+          json(response, 202, { ok: true });
+          return true;
+        }
+        if (pathname === '/api/auth/reset' || pathname === '/api/auth/password') {
+          const body = await readBody(request, 4096);
+          await auth.changePassword(request, body, pathname === '/api/auth/reset');
+          json(response, 200, { ok: true }, { 'Set-Cookie': auth.logout(request) });
+          return true;
+        }
       }
 
       if (request.method === 'POST' && pathname === '/api/auth/login') {
@@ -165,8 +232,9 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
 
       if (request.method === 'POST' && pathname === '/api/auth/register/request') {
         const body = await readBody(request, 32 * 1024);
+        if (auth.features().registration) auth.throttle(request, body.email);
         const result = await auth.requestRegistration(body.email, body.password);
-        json(response, 202, { ok: true, email: result.user.email, expiresAt: result.expiresAt, ...(result.devCode ? { devCode: result.devCode } : {}) });
+        json(response, 202, { ok: true, email: result.user.email, expiresAt: result.expiresAt });
         return true;
       }
 
@@ -183,7 +251,7 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         return true;
       }
 
-      if (auth.enabled() && !auth.inspect(request).authenticated) {
+      if (auth.enabled() && !session.authenticated) {
         json(response, 401, { ok: false, code: 'AUTH_REQUIRED', message: '请先登录编辑器。' }, { 'WWW-Authenticate': 'Cookie' });
         return true;
       }
@@ -192,8 +260,11 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         throw Object.assign(new Error('请求来源不匹配，已拒绝本次修改。'), { code: 'CSRF_ORIGIN_MISMATCH', status: 403 });
       }
 
-      const workspace = workspaceFor(request);
+      const workspace = workspaceFor(session);
       const { configStore, articleStore, themeStore, taskStore, syncService, getClient } = workspace;
+      if (workspace.ownerId && pathname.startsWith('/api/ai/')) {
+        throw Object.assign(new Error('当前账号尚未配置 AI 服务。'), { status: 403 });
+      }
 
       if (request.method === 'GET' && pathname === '/api/articles') {
         json(response, 200, { ok: true, articles: await articleStore.list() });
@@ -221,7 +292,7 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         }
         if (request.method === 'PUT') {
           const body = await readBody(request, 2 * 1024 * 1024);
-          const article = await articleStore.update(articleId, body);
+          const article = await articleStore.update(articleId, body, { preserveBinding: true });
           if (!article) {
             json(response, 404, { ok: false, code: 'ARTICLE_NOT_FOUND', message: '文章不存在。' });
             return true;
@@ -295,6 +366,7 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         if (body.credentials?.appSecret && !isSecureRequest(request) && !isLocalHost(request)) {
           throw Object.assign(new Error('公网 HTTP 不安全，不能通过网页提交 AppSecret。请改用 HTTPS，或把密钥写入服务器的 .env.local。'), { code: 'INSECURE_CREDENTIAL_TRANSPORT', status: 400 });
         }
+        if (body.settings) delete body.settings.apiBaseUrl;
         const saved = await configStore.save({ settings: body.settings || {}, credentials: body.credentials || {} });
         json(response, 200, {
           settings: saved.settings,
@@ -356,10 +428,23 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         return true;
       }
 
+      if (request.method === 'POST' && pathname === '/api/wechat/cover/upload') {
+        const bytes = await readBytes(request, 12 * 1024 * 1024);
+        const processed = await coverProcessor.processBuffer(bytes);
+        const { credentials, settings } = await configStore.load();
+        if (!credentials.appId || request.headers['x-wechat-app-id'] !== credentials.appId) {
+          throw Object.assign(new Error('请刷新公众号配置后重新上传。'), { status: 409 });
+        }
+        const client = wechatClientFactory({ ...credentials, apiBaseUrl: settings.apiBaseUrl });
+        const uploaded = await client.uploadPermanentImage(processed.buffer, 'cover.jpg', processed.mime);
+        json(response, 200, { ok: true, mediaId: uploaded.media_id, appId: credentials.appId });
+        return true;
+      }
+
       if (request.method === 'POST' && pathname === '/api/wechat/diagnose') {
         const client = await getClient();
         const result = await client.diagnose();
-        json(response, 200, { ok: true, ...result, message: '微信接口连接成功；如果后台仍提示 40164，请把本机出口公网 IP 加入白名单。' });
+        json(response, 200, { ok: true, ...result, message: '已获取微信访问令牌。草稿和素材写入权限需在首次同步时验证。' });
         return true;
       }
 
@@ -379,12 +464,16 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
         }
         const articleId = body.articleId || body.article?.id;
         if (!articleId) throw Object.assign(new Error('创建草稿需要 articleId。'), { code: 'ARTICLE_REQUIRED', status: 400 });
-        await updateArticleWechat(workspace, articleId, { status: 'creating', lastSyncError: null, retryable: false });
+        const existing = await articleStore.get(articleId);
+        if (existing?.wechat?.mediaId) {
+          json(response, 200, { ok: true, mediaId: existing.wechat.mediaId, articleId, pending: true });
+          return true;
+        }
         const queued = await syncService.enqueue({ articleId, mode: 'full', payload: body.article });
         await syncService.executeWithRetry(queued.task.id);
         const task = await taskStore.get(queued.task.id);
         if (!task?.mediaId) throw Object.assign(new Error('微信未返回草稿 media_id。'), { code: 'DRAFT_MEDIA_ID_MISSING' });
-        json(response, 200, { ok: true, mediaId: task.mediaId, articleId });
+        json(response, 200, { ok: true, mediaId: task.mediaId, articleId, pending: task.status !== 'synced' });
         return true;
       }
 
@@ -441,9 +530,14 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
       return false;
     } catch (error) {
       const status = error.status || (error.code === 'INVALID_JSON' ? 400 : error.code === 'PAYLOAD_TOO_LARGE' ? 413 : error.code === 'THEME_INVALID' ? 400 : error.code === 'THEME_ALREADY_EXISTS' ? 409 : 502);
+      if (pathname.startsWith('/api/auth/') && status >= 500 && error.code !== 'MAIL_SEND_FAILED') {
+        json(response, 503, { ok: false, message: '账号服务暂时不可用，请稍后再试。' });
+        return true;
+      }
       json(response, status, {
         ok: false,
         code: error.code || 'WECHAT_REQUEST_FAILED',
+        ...(error.code === 40164 && isIPv4(error.egressIp || '') ? { egressIp: error.egressIp } : {}),
         message: error.message || '微信接口请求失败',
       });
       return true;
@@ -451,19 +545,25 @@ export function createEditorServer({ port = Number(process.env.PORT || 3210), ho
   }
 
   async function handleRequest(request, response) {
-    const pathname = decodeURIComponent(new URL(request.url, `http://${request.headers.host}`).pathname);
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    } catch {
+      response.writeHead(400).end('Bad request');
+      return;
+    }
     if (pathname.startsWith('/api/')) {
       if (await handleApi(request, response, pathname)) return;
     }
     const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
     const filePath = normalize(join(root, relative));
-    if (!filePath.startsWith(root)) {
+    if (!filePath.startsWith(root + '/') || filePath.startsWith(join(root, 'src', 'server') + '/')) {
       response.writeHead(403).end('Forbidden');
       return;
     }
     try {
       const body = await readFile(filePath);
-      response.writeHead(200, { 'Content-Type': mimeTypes[extname(filePath)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      response.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Content-Type': mimeTypes[extname(filePath)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       response.end(body);
     } catch {
       response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');

@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-需要 Node.js 18 或更新版本：
+需要 Node.js 20.9 或更新版本。
 
 ```bash
 npm install
@@ -19,7 +19,7 @@ npm start
 
 ```bash
 npm run dev       # 启动本地编辑器
-npm run build     # 构建编辑器资源
+npm run build     # 构建浏览器 app bundle，校验前端模块依赖
 npm test          # 运行测试
 npm run check     # 检查关键 JavaScript 文件语法
 ```
@@ -50,6 +50,12 @@ bash scripts/deploy-wechat-editor.sh
 - [公众号配置与同步设计](docs/superpowers/specs/2026-08-20-wechat-sync-config-design.md)
 - [编辑器设计](docs/superpowers/specs/2026-07-13-open-wechat-editor-design.md)
 
+编辑区使用原生 textarea，右侧 375px 实时预览默认展开。CodeMirror 已移除；开发页面直接加载源模块，`npm run build` 输出 `dist/app.js` 用于构建验证。
+
+最新代码核对、同步缺口、真实接口和容器验证结果见 [独立仓库审计记录](docs/2026-10-18-repository-audit.md)。
+
 ## 安全
+
+将 `EDITOR_MEMBERS_ONLY` 设为 `1` 可启用仅限预设账号登录。此模式要求配置固定管理员，允许管理员和预设成员使用密码登录，关闭自助注册与邮箱登录。详见[项目主文档](docs/wechat-editor-status-and-design.md)。
 
 不要将 AppSecret、登录密码、会话密钥或 `.env.local` 提交到仓库。公网部署必须启用登录认证，并使用 HTTPS。

@@ -143,7 +143,7 @@ test('wechat client uploads OSS article images once and reuses the WeChat image 
   assert.equal(imageUploadCount, 1);
 });
 
-test('wechat client uploads a processed cover as a permanent thumb material', async () => {
+test('wechat client uploads a processed cover as a permanent image material', async () => {
   const { createWeChatClient } = await import('../apps/wechat-editor/src/server/wechat-client.mjs');
   const calls = [];
   const fetchMock = async (url, options = {}) => {
@@ -156,6 +156,7 @@ test('wechat client uploads a processed cover as a permanent thumb material', as
   const result = await client.uploadPermanentImage(Buffer.from([1, 2, 3]), 'cover.jpg', 'image/jpeg');
   assert.equal(result.media_id, 'thumb-1');
   const upload = calls.find(({ url }) => url.includes('/cgi-bin/material/add_material'));
+  assert.equal(new URL(upload.url).searchParams.get('type'), 'image');
   assert.equal(upload.options.method, 'POST');
   assert.ok(upload.options.body instanceof FormData);
 });

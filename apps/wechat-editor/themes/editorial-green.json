@@ -1,25 +1,34 @@
 {
   "id": "editorial-green",
   "name": "编辑绿",
-  "version": 1,
+  "version": 2,
   "colors": {
     "primary": "#2f8a5e",
     "accent": "#88b998",
     "text": "#26372c",
     "muted": "#6e7d72",
     "surface": "#f4f8f4",
-    "border": "#dbe8dc"
+    "border": "#dbe8dc",
+    "primaryDark": "#205d41",
+    "heading": "#21372a",
+    "quoteBg": "#edf7ef",
+    "quoteText": "#395944",
+    "quoteBorder": "#88b998",
+    "codeBg": "#eef6ef",
+    "codeText": "#2d5940",
+    "tableHead": "#edf7ef"
   },
   "typography": {
-    "bodySize": 16,
-    "lineHeight": 1.82,
-    "h2Size": 20,
-    "h3Size": 17,
-    "captionSize": 13
+    "bodySize": 17,
+    "lineHeight": 1.95,
+    "h2Size": 22,
+    "h3Size": 18,
+    "captionSize": 13,
+    "h1Size": 28
   },
   "spacing": {
-    "paragraph": 16,
-    "section": 30,
+    "paragraph": 21,
+    "section": 40,
     "image": 20
   },
   "components": {

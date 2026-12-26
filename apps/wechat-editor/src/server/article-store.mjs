@@ -81,6 +81,20 @@ async function writeArticles(path, articles) {
   await chmod(path, 0o600);
 }
 
+// Workspace stores share one file. Serialize read-modify-write operations by path.
+const writes = new Map();
+
+function serialize(path, operation) {
+  return (...args) => {
+    const previous = writes.get(path) || Promise.resolve();
+    const next = previous.catch(() => {}).then(() => operation(...args));
+    writes.set(path, next);
+    return next.finally(() => {
+      if (writes.get(path) === next) writes.delete(path);
+    });
+  };
+}
+
 export function createArticleStore({ directory, ownerId: defaultOwnerId = undefined } = {}) {
   if (!directory) throw new Error('文章存储需要配置 directory');
   const path = join(directory, ARTICLE_FILE);
@@ -98,30 +112,33 @@ export function createArticleStore({ directory, ownerId: defaultOwnerId = undefi
       return articles.find((article) => article.id === id && (ownerId === undefined || (article.ownerId ?? null) === ownerId)) || null;
     },
 
-    async create(input = {}, { ownerId = defaultOwnerId } = {}) {
+    create: serialize(path, async (input = {}, { ownerId = defaultOwnerId } = {}) => {
       const articles = await readArticles(path);
       const article = normalizeArticle({ ...input, ...(ownerId !== undefined ? { ownerId } : {}) });
       await writeArticles(path, [article, ...articles]);
       return article;
-    },
+    }),
 
-    async update(id, input = {}, { ownerId = defaultOwnerId, bumpRevision = true } = {}) {
+    update: serialize(path, async (id, input = {}, { ownerId = defaultOwnerId, bumpRevision = true, preserveBinding = false } = {}) => {
       const articles = await readArticles(path);
       const index = articles.findIndex((article) => article.id === id && (ownerId === undefined || (article.ownerId ?? null) === ownerId));
       if (index === -1) return null;
       const article = normalizeArticle({ ...input, ...(ownerId !== undefined ? { ownerId } : {}) }, articles[index], { bumpRevision });
+      if (preserveBinding && articles[index].wechat?.mediaId) {
+        article.wechat.mediaId = articles[index].wechat.mediaId;
+      }
       articles[index] = article;
       await writeArticles(path, articles);
       return article;
-    },
+    }),
 
-    async remove(id, { ownerId = defaultOwnerId } = {}) {
+    remove: serialize(path, async (id, { ownerId = defaultOwnerId } = {}) => {
       const articles = await readArticles(path);
       const next = articles.filter((article) => !(article.id === id && (ownerId === undefined || (article.ownerId ?? null) === ownerId)));
       if (next.length === articles.length) return false;
       await writeArticles(path, next);
       return true;
-    },
+    }),
 
     async paths() {
       return { articlesPath: path };

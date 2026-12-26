@@ -79,12 +79,12 @@ test('settings center exposes content-tool navigation and grouped controls', asy
 test('wechat settings expose safe setup links for local IP and developer console', async () => {
   const html = await readFile(new URL('index.html', editorRoot), 'utf8');
 
-  assert.match(html, /href="https:\/\/ifconfig\.me\/ip"/);
-  assert.match(html, /href="https:\/\/developers\.weixin\.qq\.com\/console\/product\/mp\/wxa89b7304952bc85e\?tab1=basicInfo"/);
-  assert.match(html, /target="_blank"/);
-  assert.match(html, /rel="noopener noreferrer"/);
-  assert.match(html, /运行 Node 服务电脑的公网 IPv4/);
-  assert.match(html, /AppSecret[^<]*本机服务端/);
+  assert.match(html, /href="https:\/\/developers\.weixin\.qq\.com\/platform\/"/);
+  assert.doesNotMatch(html, /ifconfig\.me|console\/product\/mp\/wx/);
+  assert.match(html, /id="wechat-ip-value"/);
+  assert.match(html, /id="copy-wechat-ip"/);
+  assert.match(html, /data-action="wechat-settings"/);
+  assert.match(html, /IP 白名单/);
 });
 
 test('editor styling uses an editorial neutral palette instead of AI dashboard effects', async () => {
@@ -130,7 +130,7 @@ test('editor removes decorative AI-dashboard residue and dead preview controls',
   assert.doesNotMatch(html, /data-action="device-info"/);
   assert.doesNotMatch(css, /\.stage-grid\s*\{/);
   assert.doesNotMatch(css, /\.brand-mark\s*\{/);
-  assert.match(html, /设备：iPhone 14/);
+  assert.match(html, /data-width="375"/);
   assert.match(html, /文章预览/);
   assert.match(html, /title="下划线"/);
   assert.match(html, /class="brand-preview-swatch"/);
@@ -187,11 +187,11 @@ test('editor follows a Juejin-like writing flow with title bar, dense toolbar, r
   assert.match(css, /\.top-editor-toolbar\s*\{/);
   assert.match(css, /grid-template-columns:\s*minmax\(420px,\s*1fr\)\s+minmax\(420px,\s*1fr\)/);
   assert.match(css, /\.review-modal\s*\{/);
-  assert.match(app, /action === 'confirm-review'/);
+  assert.doesNotMatch(app, /action === 'confirm-review'/);
   assert.match(app, /documentTitle/);
 });
 
-test('editor keeps chrome fixed, gives markdown the wider column, and removes the line-number gutter', async () => {
+test('editor keeps chrome fixed, balances editor and preview columns, and removes the line-number gutter', async () => {
   const [html, css] = await Promise.all([
     readFile(new URL('index.html', editorRoot), 'utf8'),
     readFile(new URL('styles.css', editorRoot), 'utf8'),
@@ -199,7 +199,7 @@ test('editor keeps chrome fixed, gives markdown the wider column, and removes th
 
   assert.doesNotMatch(html, /line-gutter/);
   assert.doesNotMatch(css, /\.line-gutter\s*\{/);
-  assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1\.28fr\)\s+minmax\(380px,\s*\.82fr\)/);
+  assert.match(css, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /html, body\s*\{\s*height:\s*100%;\s*overflow:\s*hidden;/);
   assert.match(css, /\.top-editor-toolbar \.toolbar-action\s*\{\s*display:\s*none;/);
   assert.match(html, /data-action="import"/);
@@ -232,7 +232,7 @@ test('modal controls use the polished radius, spacing, states, and shared select
   assert.match(css, /\.settings-switch:hover/);
 });
 
-test('preview header stays on one compact row and only exposes the 375px canvas', async () => {
+test('preview header stays on one compact row and supports fit and phone widths', async () => {
   const [html, css] = await Promise.all([
     readFile(new URL('index.html', editorRoot), 'utf8'),
     readFile(new URL('styles.css', editorRoot), 'utf8'),
@@ -243,27 +243,24 @@ test('preview header stays on one compact row and only exposes the 375px canvas'
   assert.doesNotMatch(html, /data-width="640"/);
   assert.doesNotMatch(html, /640px · 宽屏/);
   assert.doesNotMatch(html, /class="device-toolbar resource-strip"/);
-  assert.match(html, /375 × 812/);
+  assert.match(html, /data-width="fit" aria-pressed="true"/);
   assert.match(css, /\.canvas-header\.device-toolbar\s*\{/);
   assert.match(css, /\.canvas-header\.device-toolbar[\s\S]*white-space:\s*nowrap/);
 });
 
-test('editor links pane scroll positions and exposes a draggable splitter', async () => {
+test('editor links pane scroll positions and keeps only the editor and preview columns', async () => {
   const [html, css, app] = await Promise.all([
     readFile(new URL('index.html', editorRoot), 'utf8'),
     readFile(new URL('styles.css', editorRoot), 'utf8'),
     readFile(new URL('src/app.mjs', editorRoot), 'utf8'),
   ]);
 
-  assert.match(html, /id="workspace-splitter"/);
-  assert.match(html, /role="separator"/);
-  assert.match(css, /\.editor-workbench\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*var\(--writing-pane-width/);
-  assert.match(css, /\.workspace-splitter\s*\{/);
+  assert.doesNotMatch(html + css + app, /workspace-splitter|--writing-pane-width/);
+  assert.match(css, /grid-auto-rows: max\(320px, 100%\)/);
   assert.match(app, /function syncPaneScroll\(/);
   assert.match(app, /syncPaneScroll\(['"]editor['"]\)/);
   assert.match(app, /syncPaneScroll\(['"]preview['"]\)/);
-  assert.match(app, /workspace-splitter/);
-  assert.match(app, /pointerdown/);
+  assert.match(app, /canvasPanel.scrollIntoView/);
 });
 
 test('editor uses Chrome-like thin scrollbars and restrained review surfaces', async () => {
@@ -304,21 +301,23 @@ test('editor action buttons use the editorial green UI accent without recoloring
 test('editor stylesheet cache version advances with the green action-button system', async () => {
   const html = await readFile(new URL('index.html', editorRoot), 'utf8');
 
-  assert.match(html, /styles\.css\?v=20260914-1/);
-  assert.match(html, /src\/app\.mjs\?v=20260904-12/);
+  assert.match(html, /styles\.css\?v=20261227-2/);
+  assert.match(html, /src\/app\.mjs\?v=20261227-2/);
 });
 
-test('preview keeps the article canvas and removes decorative device browser chrome', async () => {
+test('preview limits phone controls to the optional phone layout', async () => {
   const [html, css] = await Promise.all([
     readFile(new URL('index.html', editorRoot), 'utf8'),
     readFile(new URL('styles.css', editorRoot), 'utf8'),
   ]);
 
-  assert.doesNotMatch(html, /device-topbar/);
+  assert.match(html, /class="phone-chrome"/);
+  assert.match(css, /\[data-preview-width="375"\] \.phone-chrome/);
   assert.doesNotMatch(html, /device-browserbar/);
   assert.doesNotMatch(html, /phone-statusbar/);
   assert.doesNotMatch(html, /phone-page-header/);
-  assert.doesNotMatch(html, /mp\.weixin\.qq\.com/);
+  const previewSection = html.match(/<section class="canvas-panel"[\s\S]*?<\/section>/)?.[0] || "";
+  assert.doesNotMatch(previewSection, /mp\.weixin\.qq\.com/);
   assert.match(html, /class="device-content"/);
   assert.doesNotMatch(css, /\.device-topbar\s*\{/);
   assert.doesNotMatch(css, /\.device-browserbar\s*\{/);

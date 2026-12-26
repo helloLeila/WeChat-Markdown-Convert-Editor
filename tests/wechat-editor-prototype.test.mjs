@@ -10,7 +10,7 @@ test('editor shell exposes the complete local-first writing workflow', async () 
   for (const contract of [
     'id="markdown-input"',
     'id="wechat-preview"',
-    'data-preview-width="375"',
+    'data-preview-width="fit"',
     'id="theme-select"',
     '清晰阅读',
     '本机已保存',
@@ -45,7 +45,8 @@ test('review pause is persisted to the local service instead of only browser sta
 
   assert.match(app, /function persistReviewPause\(/);
   assert.match(app, /await persistReviewPause\(true\)/);
-  assert.match(app, /settings:\s*\{\s*syncPaused:/);
+  assert.match(app, /await persistCurrentArticle\(\)/);
+  assert.doesNotMatch(app, /settings:\s*\{\s*syncPaused:/);
 });
 
 test('custom theme selection survives the initial load before theme options arrive', async () => {
@@ -71,7 +72,7 @@ test('review mode blocks manual sync until the author explicitly resumes it', as
 
   assert.match(html, /data-action="resume-review"/);
   assert.match(app, /function resumeReview\(/);
-  assert.match(app, /wechatBinding\.paused\s*\|\|\s*runtimeConfig\.settings\??\.syncPaused/);
+  assert.match(app, /if \(reviewPaused\(\)\)/);
   assert.match(app, /action === 'resume-review'/);
 });
 
@@ -277,6 +278,166 @@ test('editor entry busts the toolbar formatter cache after behavior changes', as
     readFile(new URL('src/app.mjs', editorRoot), 'utf8'),
   ]);
 
-  assert.match(html, /src="\/src\/app\.mjs\?v=20260904-12"/);
+  assert.match(html, /src="\/src\/app\.mjs\?v=20261227-2"/);
   assert.match(app, /toolbar-format\.mjs\?v=20260904-8/);
+});
+
+async function articleHarness() {
+  const { runInNewContext } = await import('node:vm');
+  const source = await readFile(new URL('src/app.mjs', editorRoot), 'utf8');
+  const scope = {
+    currentArticleId: 'a', articleList: [], wechatBinding: {}, verifiedDraft: null,
+    authState: { enabled: false, authenticated: false },
+    syncAction: {}, syncStatus: {}, saveStatus: { classList: { add() {}, remove() {} } },
+    documentTitle: { value: 'A' }, themeSelect: { value: 'default' },
+    getState: () => scope.local,
+    setMarkdownValue(value) { scope.markdown = value; },
+    normalizeLegacyMultilineFormatting: value => value,
+    applyTheme() {}, captureHistory() {}, render() {}, renderArticleList() {},
+    markdownValue: () => 'body', normalizeThemeId: id => id, getTheme: () => ({}),
+    runtimeConfig: { settings: { autoSync: true, syncPaused: true } },
+    setState() {}, clearTimeout() {}, setTimeout(callback) { scope.timer = callback; },
+    draftDialog: {}, $: () => ({}), syncDraft() { scope.calls++; }, calls: 0,
+  };
+  const functions = [
+    'guestMode', 'isReviewArticle', 'hasBlankDraft', 'startBlankArticle', 'loadMarkdown', 'loadArticleWorkspace',
+    'cancelArticleTimers', 'beginArticle', 'persistCurrentArticle', 'normalizeBinding', 'applyArticleRecord',
+    'reviewPaused', 'articleStatus', 'updateSyncAction', 'markArticleEdited',
+    'scheduleSave', 'canAutoSync', 'scheduleAutoSync', 'hasCurrentVerification',
+  ];
+  const definitions = functions.map(name => {
+    const start = source.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, name);
+    const declaration = source.lastIndexOf('\n', start) + 1;
+    return source.slice(declaration, source.indexOf('\n}', start) + 2);
+  });
+  const state = source.slice(source.indexOf('let articleEpoch'), source.indexOf('function cancelArticleTimers'));
+  runInNewContext(state + 'let syncing = false, saveTimer, syncTimer;\n' + definitions.join('\n'), scope);
+  return scope;
+}
+
+test('article labels distinguish stale review, failed creates, remote writes and verified drafts', async () => {
+  const app = await articleHarness();
+  for (const status of ['reviewing', 'synced', 'verified', 'pending']) {
+    app.wechatBinding = app.normalizeBinding({ status, paused: true, reviewPaused: true, syncedAt: 1 });
+    app.updateSyncAction();
+    assert.equal(app.syncStatus.textContent, '未同步');
+    assert.equal(app.reviewPaused(), false);
+    assert.equal(app.wechatBinding.syncedAt, undefined);
+  }
+  assert.equal(app.articleStatus(app.normalizeBinding({ status: 'sync-failed' })), '同步失败');
+  app.wechatBinding = app.normalizeBinding({ mediaId: 'm', status: 'synced' });
+  assert.equal(app.articleStatus(app.wechatBinding), '已写入 · 待核对');
+  app.markArticleEdited();
+  assert.equal(app.syncStatus.textContent, '待同步');
+  assert.equal(app.canAutoSync(), false);
+  app.wechatBinding = app.normalizeBinding({ mediaId: 'm', status: 'reviewing' });
+  app.markArticleEdited();
+  assert.equal(app.reviewPaused(), true);
+  assert.equal(app.wechatBinding.resumeStatus, 'pending');
+});
+
+test('blank articles never inherit another cached body or review on switch or reload', async () => {
+  const app = await articleHarness();
+  app.local = {
+    articleId: 'a', markdown: 'previous', savedAt: 2000,
+    wechat: { mediaId: 'old', status: 'reviewing', reviewPaused: true },
+  };
+  const blank = { id: 'b', markdown: '', updatedAt: new Date(1000).toISOString(),
+    wechat: { status: 'reviewing', paused: true } };
+  for (const preserveLocalIfNewer of [false, true]) {
+    app.applyArticleRecord(blank, { preserveLocalIfNewer });
+    assert.equal(app.markdown, '');
+    assert.equal(app.wechatBinding.mediaId, null);
+    assert.equal(app.syncStatus.textContent, '未同步');
+  }
+  app.local.articleId = 'b';
+  app.applyArticleRecord(blank, { preserveLocalIfNewer: true });
+  assert.equal(app.markdown, 'previous');
+  assert.equal(app.syncStatus.textContent, '未同步');
+  assert.equal(app.canAutoSync(), false);
+});
+
+test('verification belongs to one article, media ID and edit version', async () => {
+  const app = await articleHarness();
+  app.wechatBinding = { mediaId: 'm', status: 'verified', reviewPaused: false };
+  app.verifiedDraft = { articleId: 'a', mediaId: 'm', version: 0 };
+  assert.equal(app.hasCurrentVerification(), true);
+  app.updateSyncAction();
+  assert.equal(app.syncStatus.textContent, '微信草稿已核对');
+  app.markArticleEdited();
+  assert.equal(app.hasCurrentVerification(), false);
+  assert.equal(app.verifiedDraft, null);
+  assert.equal(app.canAutoSync(), true);
+  app.scheduleAutoSync();
+  const staleSync = app.timer;
+  app.scheduleSave();
+  const staleSave = app.timer;
+  app.beginArticle('b');
+  app.beginArticle('a');
+  staleSync();
+  await staleSave();
+  assert.equal(app.calls, 0);
+  assert.equal(app.timer, staleSave);
+});
+
+test('first saves serialize and late responses cannot replace a new article', async () => {
+  const app = await articleHarness();
+  app.beginArticle(null);
+  const requests = [];
+  app.apiFetch = async (path, options) => {
+    requests.push([options.method, path]);
+    return { article: { id: 'first' } };
+  };
+  await Promise.all([app.persistCurrentArticle(), app.persistCurrentArticle()]);
+  assert.deepEqual(requests, [['POST', '/api/articles'], ['PUT', '/api/articles/first']]);
+  let finish;
+  app.apiFetch = () => new Promise(resolve => { finish = resolve; });
+  const pending = app.persistCurrentArticle();
+  await Promise.resolve();
+  app.beginArticle('second');
+  finish({ article: { id: 'first' } });
+  assert.equal(await pending, null);
+  assert.equal(app.currentArticleId, 'second');
+});
+
+
+test('returning home skips reviewed articles from cache and server without creating empty records', async () => {
+  const app = await articleHarness();
+  const wechat = { mediaId: 'm', status: 'reviewing', cover: { name: 'old.jpg' } };
+  const article = { id: 'a', title: '旧标题', markdown: '旧正文', wechat };
+  app.local = { articleId: article.id, ...article };
+  app.loadMarkdown();
+  assert.equal(app.currentArticleId, null);
+  assert.equal(app.markdown, '');
+  assert.equal(app.documentTitle.value, '');
+  assert.equal(app.wechatBinding.cover, undefined);
+  const requests = [];
+  app.apiFetch = async (path, options) => {
+    requests.push(options?.method || 'GET');
+    return { articles: [article] };
+  };
+  app.local = undefined;
+  await app.loadArticleWorkspace();
+  assert.equal(app.currentArticleId, null);
+  assert.equal(app.articleList.length, 1);
+  assert.deepEqual(requests, ['GET']);
+  app.applyArticleRecord(article);
+  assert.equal(app.reviewPaused(), true);
+  assert.equal(app.markdown, '旧正文');
+  article.wechat = { mediaId: 'm', reviewPaused: false, status: 'pending' };
+  await app.loadArticleWorkspace();
+  assert.equal(app.currentArticleId, 'a');
+  assert.equal(app.reviewPaused(), false);
+});
+
+test('guest autosave stays in the browser even with a previously saved article ID', async () => {
+  const app = await articleHarness();
+  app.authState.enabled = true;
+  let requests = 0;
+  app.apiFetch = async () => { requests++; };
+  app.setState = () => true;
+  await app.persistCurrentArticle();
+  assert.equal(requests, 0);
+  assert.match(app.saveStatus.textContent, /已存本机/);
 });

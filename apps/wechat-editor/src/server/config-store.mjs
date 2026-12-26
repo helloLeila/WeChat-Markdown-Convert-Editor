@@ -3,7 +3,7 @@ import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
 const DEFAULT_SETTINGS = {
-  defaultAuthor: '',
+  defaultAuthor: 'Leila',
   defaultTheme: 'clear-reading',
   defaultDigest: '',
   defaultThumbMediaId: '',
@@ -58,14 +58,17 @@ export function createConfigStore({ directory = defaultDirectory(), ownerId = nu
         readJson(effectiveSettingsPath, {}),
         readJson(credentialsPath, {}),
       ]);
-      const env = envCredentials();
+      const env = ownerId ? {} : envCredentials();
       return {
         settings: {
           ...DEFAULT_SETTINGS,
           ...settings,
-          ...(process.env.WECHAT_API_BASE_URL ? { apiBaseUrl: process.env.WECHAT_API_BASE_URL } : {}),
-          ...(process.env.WECHAT_DEFAULT_AUTHOR ? { defaultAuthor: process.env.WECHAT_DEFAULT_AUTHOR } : {}),
-          ...(process.env.WECHAT_AUTO_SYNC ? { autoSync: process.env.WECHAT_AUTO_SYNC === '1' || process.env.WECHAT_AUTO_SYNC === 'true' } : {}),
+          ...(ownerId ? { apiBaseUrl: DEFAULT_SETTINGS.apiBaseUrl } : {}),
+          defaultAuthor: ['', 'Open WeChat Edit', 'Open WeChat Editor'].includes(settings.defaultAuthor?.trim() || '')
+            ? 'Leila' : settings.defaultAuthor,
+          ...(!ownerId && process.env.WECHAT_API_BASE_URL ? { apiBaseUrl: process.env.WECHAT_API_BASE_URL } : {}),
+          ...(!ownerId && process.env.WECHAT_DEFAULT_AUTHOR ? { defaultAuthor: process.env.WECHAT_DEFAULT_AUTHOR } : {}),
+          ...(!ownerId && process.env.WECHAT_AUTO_SYNC ? { autoSync: process.env.WECHAT_AUTO_SYNC === '1' || process.env.WECHAT_AUTO_SYNC === 'true' } : {}),
         },
         credentials: {
           appId: env.appId || fileCredentials.appId || '',

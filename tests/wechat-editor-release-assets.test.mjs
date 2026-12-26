@@ -16,6 +16,10 @@ test("Docker image starts the editor on port 3210 with a persistent /data volume
   assert.match(dockerfile, /^ARG NODE_BASE_IMAGE=node:20-bookworm-slim$/m);
   assert.match(dockerfile, /^FROM \$\{NODE_BASE_IMAGE\}$/m);
   assert.match(dockerfile, /WORKDIR\s+\/app/);
+  const pkg = JSON.parse(await readRepositoryFile('package.json'));
+  const buildCommands = [...dockerfile.matchAll(/RUN npm run ([\w:-]+)/g)].map(match => match[1]);
+  assert.ok(buildCommands.length > 0);
+  for (const command of buildCommands) assert.equal(typeof pkg.scripts[command], 'string', `Docker build command missing: ${command}`);
   assert.match(dockerfile, /EXPOSE\s+3210/);
   assert.match(dockerfile, /OPEN_WECHAT_EDITOR_CONFIG_DIR=\/data\/config/);
   assert.match(dockerfile, /scripts\/start-wechat-editor\.mjs/);

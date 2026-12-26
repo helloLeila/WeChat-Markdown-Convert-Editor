@@ -10,7 +10,7 @@ RUN npm ci
 
 COPY apps/wechat-editor ./apps/wechat-editor
 COPY scripts/build-wechat-editor.mjs ./scripts/build-wechat-editor.mjs
-RUN npm run build:editor
+RUN npm run build
 
 FROM ${NODE_BASE_IMAGE} AS runtime
 
@@ -25,6 +25,8 @@ COPY --from=0 /app/package.json /app/package-lock.json ./
 COPY --from=0 /app/node_modules ./node_modules
 COPY --from=0 /app/apps/wechat-editor ./apps/wechat-editor
 COPY scripts/start-wechat-editor.mjs ./scripts/start-wechat-editor.mjs
+COPY scripts/configure-editor-mail.mjs ./scripts/configure-editor-mail.mjs
+COPY scripts/editor-recovery.mjs ./scripts/editor-recovery.mjs
 COPY scripts/healthcheck-wechat-editor.mjs ./scripts/healthcheck-wechat-editor.mjs
 
 RUN mkdir -p /data/config \
