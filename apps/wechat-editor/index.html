@@ -5,57 +5,127 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#3a705e" />
     <title>公众号编辑器 · 本机工作台</title>
-    <link rel="stylesheet" href="/styles.css?v=20261227-2" />
+    <link rel="stylesheet" href="/styles.css?v=20261227-6" />
   </head>
   <body>
     <div class="app-shell">
+      <nav id="file-menu" aria-label="文件与账号">
+        <button class="new-document" data-action="new" title="新建文章" aria-label="新建文章">
+          <svg viewBox="0 0 24 24"><path d="M13 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M16.5 3.5a2.8 2.8 0 0 1 4 4L12 16l-5 1 1-5Z"/></svg>新建
+        </button>
+        <button data-action="back" title="打开文章列表">
+          <svg viewBox="0 0 24 24"><rect x="5" y="3" width="15" height="18" rx="2.5"/><path d="M9 8h7M9 12h5M2 7v11"/></svg>文章
+        </button>
+        <button data-action="import" title="导入 Markdown">
+          <svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v4q0 3 3 3h10q3 0 3-3v-4"/></svg>导入
+        </button>
+        <button popovertarget="export-menu" title="导出文章">
+          <svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 14v4q0 3 3 3h10q3 0 3-3v-4"/></svg>导出
+        </button>
+        <div popover id="export-menu">
+          <button data-action="export-md">导出 Markdown</button>
+          <button data-action="export-html">导出 HTML</button>
+        </div>
+        <button class="wechat-entry" data-action="wechat-settings" aria-controls="settings-dialog" title="公众号配置 · AppID / AppSecret">
+          <svg viewBox="0 0 24 24"><path d="M8 16H7l-4 2 1-4a7 7 0 0 1-2-5c0-4 4-7 9-7 4 0 7 2 8 5"/><path d="M22 15c0 1.5-.6 3-2 4l1 3-4-1.5-2 .3c-4 0-7-2.6-7-5.8s3-6 7-6 7 2.7 7 6Z"/><path d="M7 8h.3M12 8h.3M13 14h.3M17 14h.3"/></svg>公众号配置
+        </button>
+        <button data-action="settings" title="打开设置中心">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="m10 2-1 2.5-2 .9-2.6-.6-2 3.6 1.8 2v3.2l-1.8 2 2 3.6 2.6-.6 2 .9 1 2.5h4l1-2.5 2-.9 2.6.6 2-3.6-1.8-2v-3.2l1.8-2-2-3.6-2.6.6-2-.9L14 2Z"/></svg>设置
+        </button>
+        <button class="auth-login-button" data-action="login">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>登录
+        </button>
+        <button id="account-button" hidden title="账号管理">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>账号
+        </button>
+        <button data-action="logout" hidden>
+          <svg viewBox="0 0 24 24"><path d="M10 3H6q-3 0-3 3v12q0 3 3 3h4m0-9h11m-5-5 5 5-5 5"/></svg>退出
+        </button>
+      </nav>
       <header class="app-bar">
         <div class="document-titlebar">
-          <button class="articles-link" data-action="back" title="打开文章列表" aria-label="打开文章列表">文章</button>
-          <button class="new-document" data-action="new" title="新建文章" aria-label="新建文章">＋</button>
+          <button class="menu-toggle" popovertarget="file-menu" aria-label="文件与账号">
+            <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h12"/></svg>
+          </button>
           <input id="document-title" class="document-title-input" value="" placeholder="输入文章标题…" aria-label="文章标题" maxlength="80" />
-          <span class="save-status" id="save-status">本机已保存</span>
-          <span class="sync-status" id="sync-status" role="status">未同步</span>
+          <span class="save-status" id="save-status" role="status">本机已保存</span>
+        </div>
+        <div class="mobile-switch" role="group" aria-label="切换编辑与预览">
+          <button data-action="edit" aria-pressed="true" aria-controls="writing-pane">编辑</button>
+          <button data-action="preview" aria-pressed="false" aria-controls="canvas-panel">预览</button>
         </div>
         <div class="bar-actions">
-          <span class="auth-mode-label" id="auth-mode-label">访客模式 · 可复制</span>
-          <button class="text-button auth-login-button" data-action="login">登录</button>
-          <button class="text-button" id="account-button" hidden>账号管理</button>
-          <button class="text-button auth-logout-button" data-action="logout" hidden>退出</button>
-          <button class="text-button" data-action="preview">预览</button>
-          <button class="outline-button" data-action="copy">复制公众号格式</button>
+          <button data-action="draft" title="封面与同步设置" aria-label="封面与同步设置">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m5 19 5-5 2 2 4-5 5 6"/></svg><span>封面</span>
+          </button>
+          <button class="outline-button" data-action="copy" title="复制公众号格式" aria-label="复制公众号格式">
+            <svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9q0 2 2 2"/></svg><span>复制公众号格式</span>
+          </button>
           <a class="platform-link" id="review-platform-link" href="https://mp.weixin.qq.com/" target="_blank" rel="noopener noreferrer" hidden>去公众号 ↗</a>
           <button class="accent-button" id="sync-action" data-action="sync">同步到公众号</button>
         </div>
       </header>
 
-      <nav class="top-editor-toolbar markdown-toolbar" aria-label="编辑工具栏">
-        <div class="toolbar-group history-group" aria-label="历史操作"><button class="icon-button" data-action="undo" title="撤销" aria-label="撤销">↶</button><button class="icon-button" data-action="redo" title="重做" aria-label="重做">↷</button></div>
-        <span class="toolbar-divider"></span>
-        <div class="toolbar-group" aria-label="Markdown 格式">
-          <button data-insert="# " title="一级标题">H1</button><button data-insert="## " title="二级标题">H2</button><button data-insert="### " title="三级标题">H3</button><span class="toolbar-divider"></span><button data-insert="**粗体**" title="粗体"><strong>B</strong></button><button data-insert="*斜体*" title="斜体"><em>I</em></button><button data-insert="&lt;u&gt;下划线&lt;/u&gt;" title="下划线"><u>U</u></button><button data-insert="> 引用" title="引用">“</button><button data-insert="[链接文字](https://)" title="链接">↗</button><button data-insert="- 列表项" title="无序列表">☰</button><button data-insert="1. 列表项" title="有序列表">1.</button><button data-insert="---" title="分割线">—</button><button data-insert="&#96;代码&#96;" title="行内代码">&lt;/&gt;</button>
-        </div>
-        <span class="toolbar-spacer"></span>
-        <button type="button" class="wechat-entry" data-action="wechat-settings" aria-controls="settings-dialog">公众号配置<span>AppID / AppSecret</span></button>
-        <div class="toolbar-group utility-group"><button class="icon-button" data-action="reload-preview" title="刷新预览" aria-label="刷新预览">⟳</button><button class="icon-button" data-action="settings" title="设置" aria-label="打开设置中心">⚙</button></div>
-      </nav>
-
-      <main class="editor-workbench">
-        <section class="writing-pane" aria-label="Markdown 编辑区">
-          <div class="pane-header">
-            <div class="pane-title"><h1>Markdown 原文</h1></div>
-            <div class="pane-header-actions"><button class="small-text-button" data-action="markdown-drawer" aria-controls="canvas-panel">展开编辑</button></div>
-          </div>
+      <main class="editor-workbench" data-mobile-view="edit">
+        <section class="writing-pane" id="writing-pane" aria-label="Markdown 编辑区">
+          <nav class="top-editor-toolbar markdown-toolbar" aria-label="编辑工具栏">
+            <div class="toolbar-group history-group" aria-label="历史操作">
+              <button data-action="undo" title="撤销" aria-label="撤销"><svg viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12h-3M9 5l-5 5 5 5"/></svg></button>
+              <button data-action="redo" title="重做" aria-label="重做"><svg viewBox="0 0 24 24"><path d="M20 10H10a6 6 0 0 0 0 12h3M15 5l5 5-5 5"/></svg></button>
+            </div>
+            <span class="toolbar-divider"></span>
+            <div class="toolbar-group" aria-label="Markdown 格式">
+              <button data-insert="# " title="一级标题">H1</button>
+              <button data-insert="## " title="二级标题">H2</button>
+              <button data-insert="### " title="三级标题">H3</button>
+              <span class="toolbar-divider"></span>
+              <button data-insert="**粗体**" title="粗体"><strong>B</strong></button>
+              <button data-insert="*斜体*" title="斜体"><em>I</em></button>
+              <button data-insert="&lt;u&gt;下划线&lt;/u&gt;" title="下划线"><u>U</u></button>
+              <button data-insert="> 引用" title="引用" aria-label="引用"><svg viewBox="0 0 24 24"><path d="M10 6H4v7h6q0 5-5 6M21 6h-6v7h6q0 5-5 6M10 6v7M21 6v7"/></svg></button>
+              <button data-insert="[链接文字](https://)" title="链接" aria-label="链接"><svg viewBox="0 0 24 24"><path d="m10 7 2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2M8 16l8-8"/></svg></button>
+              <span class="toolbar-divider"></span>
+              <button data-insert="- 列表项" title="无序列表" aria-label="无序列表"><svg viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></svg></button>
+              <button data-insert="1. 列表项" title="有序列表" aria-label="有序列表"><svg viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 5l2-1v5M3 15a2 2 0 1 1 3 2l-3 3h4"/></svg></button>
+              <button data-insert="---" title="分割线" aria-label="分割线"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg></button>
+              <button data-insert="&#96;代码&#96;" title="行内代码" aria-label="行内代码"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/></svg></button>
+            </div>
+            <button data-action="markdown-drawer" aria-controls="canvas-panel" aria-expanded="true" title="展开编辑" aria-label="展开编辑">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+            </button>
+          </nav>
           <div class="editor-surface"><textarea id="markdown-input" placeholder="开始写作，或粘贴 Markdown…" spellcheck="false" aria-label="Markdown 原文"></textarea></div>
-          <div class="writing-footer"><div class="writing-meta"><span id="word-count">0 字</span><span id="read-time">约 1 分钟</span></div><div class="writing-actions"><button class="footer-text-button" data-action="import">导入 Markdown</button><button class="footer-text-button" data-action="export-md">导出 Markdown</button><button class="footer-text-button" data-action="export-html">导出 HTML</button></div></div>
+          <div class="writing-footer">
+            <div class="writing-meta"><span id="word-count">0 字</span><span id="read-time">约 1 分钟</span></div>
+            <span class="auth-mode-label" id="auth-mode-label">访客模式</span>
+          </div>
           <input id="md-file-input" type="file" accept=".md,.markdown,text/markdown,text/plain" hidden />
         </section>
 
         <section class="canvas-panel" id="canvas-panel" aria-label="微信公众号预览区">
-          <div class="canvas-header device-toolbar" aria-label="文章预览工具栏 · 设备预览"><div class="canvas-title"><h2>文章预览</h2></div><div class="canvas-actions"><div class="width-switch" role="group" aria-label="微信公众号样式预览宽度">
-              <button class="width-button" data-width="fit" aria-pressed="true">自适应</button>
-              <button class="width-button" data-width="375" aria-pressed="false" title="375 像素手机预览">手机</button>
-            </div><div class="zoom-control-group" aria-label="预览缩放"><button class="compact-control" data-action="zoom-out" aria-label="缩小预览">−</button><span class="zoom-label">100%</span><button class="compact-control" data-action="zoom-in" aria-label="放大预览">＋</button></div><button class="icon-button compact-icon" data-action="close-preview" title="收起预览" aria-label="收起预览">×</button></div></div>
+          <div class="canvas-header device-toolbar" aria-label="文章预览工具栏 · 设备预览">
+            <button type="button" id="theme-picker" aria-haspopup="dialog" aria-controls="theme-dialog" title="选择排版主题">
+              <span id="theme-select-label">清晰阅读</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <select id="theme-select" aria-label="选择模板" hidden><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select>
+            <div class="canvas-actions">
+              <div class="width-switch" role="group" aria-label="微信公众号样式预览宽度">
+                <button class="width-button" data-width="fit" aria-pressed="true" title="自适应宽度" aria-label="自适应宽度">
+                  <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg>
+                </button>
+                <button class="width-button" data-width="375" aria-pressed="false" title="375 像素手机预览" aria-label="手机预览">
+                  <svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>
+                </button>
+              </div>
+              <div class="zoom-control-group" aria-label="预览缩放">
+                <button data-action="zoom-out" aria-label="缩小预览"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+                <span class="zoom-label">100%</span>
+                <button data-action="zoom-in" aria-label="放大预览"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+              </div>
+              <button data-action="reload-preview" title="刷新预览" aria-label="刷新预览"><svg viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0 .2 6M20 3v6h-6"/></svg></button>
+              <button data-action="close-preview" title="收起预览" aria-label="收起预览"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+            </div>
+          </div>
           <div class="device-stage" id="canvas-stage" tabindex="0" aria-label="文章预览画布">
             <div class="device-preview" id="preview-frame" data-preview-width="fit">
               <div class="phone-chrome" aria-hidden="true">
@@ -69,7 +139,13 @@
               <div class="phone-home" aria-hidden="true"></div>
             </div>
           </div>
-          <div class="canvas-footer"><div class="canvas-footer-left"><span class="image-status" id="image-status">图片 0 · 未检查</span></div><div class="canvas-footer-right"><button class="footer-text-button" type="button" id="theme-picker" aria-haspopup="dialog" aria-controls="theme-dialog"><span id="theme-select-label">清晰阅读</span> ⌃</button><select id="theme-select" aria-label="选择模板" hidden><option value="clear-reading">清晰阅读</option><option value="editorial-green">编辑绿</option><option value="tech-blue">科技蓝</option></select><button class="footer-text-button" data-action="inspect-images">检查图片</button><button class="footer-text-button" data-action="draft">封面与同步设置</button></div></div>
+          <div class="canvas-footer">
+            <div class="canvas-footer-left">
+              <span class="image-status" id="image-status">图片 0 · 未检查</span>
+              <button class="footer-text-button" data-action="inspect-images">检查图片</button>
+            </div>
+            <span class="sync-status" id="sync-status" role="status">未同步</span>
+          </div>
         </section>
 
         <aside class="inspector-sidebar" id="component-inspector" aria-label="当前组件属性设置" hidden>
@@ -85,7 +161,6 @@
           <div class="inspector-footer">属性修改只作用于当前预览；Markdown 原文仍保持可导出。</div>
         </aside>
       </main>
-      <section class="markdown-drawer" id="markdown-drawer" hidden><div id="canvas-mode-label">画布模式</div></section>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -252,6 +327,6 @@
         <div class="article-list" id="article-list"></div>
       </form>
     </dialog>
-    <script type="module" src="/src/app.mjs?v=20261227-5"></script>
+    <script type="module" src="/src/app.mjs?v=20261227-6"></script>
   </body>
 </html>

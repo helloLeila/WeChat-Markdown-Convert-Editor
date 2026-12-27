@@ -256,11 +256,14 @@ test('editor links pane scroll positions and keeps only the editor and preview c
   ]);
 
   assert.doesNotMatch(html + css + app, /workspace-splitter|--writing-pane-width/);
-  assert.match(css, /grid-auto-rows: max\(320px, 100%\)/);
+  assert.match(html, /class="mobile-switch"/);
+  assert.match(css, /data-mobile-view="edit"\] \.canvas-panel/);
+  assert.match(css, /data-mobile-view="preview"\] \.writing-pane/);
   assert.match(app, /function syncPaneScroll\(/);
   assert.match(app, /syncPaneScroll\(['"]editor['"]\)/);
   assert.match(app, /syncPaneScroll\(['"]preview['"]\)/);
-  assert.match(app, /canvasPanel.scrollIntoView/);
+  assert.match(app, /applyScrollRatio\(showPreview \? preview : input, ratio\)/);
+  assert.match(app, /compactLayout.addEventListener\('change', adaptWorkspace\)/);
 });
 
 test('editor uses Chrome-like thin scrollbars and restrained review surfaces', async () => {
@@ -301,8 +304,8 @@ test('editor action buttons use the editorial green UI accent without recoloring
 test('editor stylesheet cache version advances with the green action-button system', async () => {
   const html = await readFile(new URL('index.html', editorRoot), 'utf8');
 
-  assert.match(html, /styles\.css\?v=20261227-2/);
-  assert.match(html, /src\/app\.mjs\?v=20261227-5/);
+  assert.match(html, /styles\.css\?v=20261227-6/);
+  assert.match(html, /src\/app\.mjs\?v=20261227-6/);
 });
 
 test('preview limits phone controls to the optional phone layout', async () => {

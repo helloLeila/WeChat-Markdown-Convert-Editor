@@ -211,6 +211,7 @@ let selectedElement = null;
 let restoringHistory = false;
 let previewZoom = 100;
 let syncingPaneScroll = false;
+let readingPosition = 0;
 
 function markdownValue() {
   return input.value;
@@ -331,7 +332,7 @@ function updateAuthUi() {
   } else if (authState.authenticated) {
     label.textContent = `已登录 · ${authState.username || '云端'}`;
   } else {
-    label.textContent = '访客模式 · 可复制';
+    label.textContent = '访客模式';
   }
   if (loginButton) loginButton.hidden = !authState.enabled || authState.authenticated;
   $('#account-button').hidden = !authState.enabled || !authState.authenticated;
@@ -906,7 +907,7 @@ function hasBlankDraft() {
 async function loadArticleWorkspace({ initial = false } = {}) {
   if (guestMode()) {
     articleList = localArticles();
-    if (!hasBlankDraft()) saveStatus.textContent = '访客模式 · 本机编辑';
+    if (!hasBlankDraft()) saveStatus.textContent = '本机编辑';
     renderArticleList();
     return;
   }
@@ -1016,6 +1017,7 @@ async function selectArticle(articleId) {
     if (request !== navigation || version !== editVersion || syncing) return;
     applyArticleRecord(local ? { ...result.article, id: null } : result.article);
     if (local) localDraftId = articleId;
+    setMobileView('edit');
     $('#articles-dialog')?.close();
     setState();
     showToast(`已切换到「${result.article.title}」`);
@@ -1040,6 +1042,7 @@ function startBlankArticle() {
 async function createNewArticle({ saveCurrent = true } = {}) {
   if (saveCurrent && !await prepareArticleChange()) return;
   startBlankArticle();
+  setMobileView('edit');
   setState();
   $('#articles-dialog')?.close();
   showToast('已创建新文章');
@@ -1303,8 +1306,8 @@ function insertAtSelection(snippet) {
 }
 
 function focusMarkdownEditor() {
+  setMobileView('edit');
   focusMarkdownInput();
-  $('#canvas-mode-label').textContent = '画布模式';
   showToast('已定位 Markdown 原文');
 }
 
@@ -1334,9 +1337,11 @@ function syncPaneScroll(source) {
   if (syncingPaneScroll) return;
   const from = source === 'editor' ? markdownScrollElement() : previewScrollElement();
   const to = source === 'editor' ? previewScrollElement() : markdownScrollElement();
-  if (!from || !to) return;
+  if (!from?.clientHeight) return;
+  readingPosition = scrollRatio(from);
+  if (!to?.clientHeight) return;
   syncingPaneScroll = true;
-  applyScrollRatio(to, scrollRatio(from));
+  applyScrollRatio(to, readingPosition);
   requestAnimationFrame(() => { syncingPaneScroll = false; });
 }
 
@@ -1976,22 +1981,72 @@ function setPreviewWidth(width) {
   });
 }
 
-function setPreviewOpen(open, { focus = false } = {}) {
-  const nextOpen = Boolean(open);
-  if (canvasPanel) canvasPanel.hidden = !nextOpen;
-  editorWorkbench?.classList.toggle('preview-collapsed', !nextOpen);
-  $('[data-action="markdown-drawer"]').textContent = nextOpen ? '展开编辑' : '恢复预览';
-  if (!nextOpen) return;
-  if (focus && canvasStage) {
-    if (window.matchMedia('(max-width: 680px)').matches) {
-      canvasPanel.scrollIntoView({ block: 'start' });
-    }
-    previewScrollElement().scrollTo({ top: 0, behavior: 'smooth' });
-    canvasStage.classList.add('preview-focus');
-    canvasStage.focus({ preventScroll: true });
-    window.setTimeout(() => canvasStage.classList.remove('preview-focus'), 900);
+const compactLayout = window.matchMedia('(max-width: 680px)');
+const fileMenu = $('#file-menu');
+const exportMenu = $('#export-menu');
+const previewToggle = $('[data-action="markdown-drawer"]');
+const mobileButtons = document.querySelectorAll('.mobile-switch button');
+
+function setPreviewOpen(open) {
+  const ratio = scrollRatio(input);
+  canvasPanel.hidden = !open;
+  editorWorkbench.classList.toggle('preview-collapsed', !open);
+  previewToggle.title = open ? '展开编辑' : '恢复预览';
+  previewToggle.setAttribute('aria-label', previewToggle.title);
+  previewToggle.setAttribute('aria-expanded', String(open));
+  applyScrollRatio(input, ratio);
+  if (open) applyScrollRatio(previewScrollElement(), ratio);
+}
+
+function setMobileView(view) {
+  if (!compactLayout.matches || editorWorkbench.dataset.mobileView === view) return;
+  const preview = previewScrollElement();
+  const showPreview = view === 'preview';
+  const ratio = scrollRatio(showPreview ? input : preview);
+  editorWorkbench.dataset.mobileView = view;
+  mobileButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.action === view)));
+  applyScrollRatio(showPreview ? preview : input, ratio);
+}
+
+function adaptWorkspace() {
+  exportMenu.hidePopover?.();
+  if (compactLayout.matches) {
+    fileMenu.setAttribute('popover', 'auto');
+    if (canvasPanel.hidden) setPreviewOpen(true);
+  } else {
+    fileMenu.removeAttribute('popover');
+  }
+  // Crossing the breakpoint changes line wrapping in both panes.
+  applyScrollRatio(input, readingPosition);
+  applyScrollRatio(previewScrollElement(), readingPosition);
+}
+
+// Older embedded browsers use the same menu buttons without native popovers.
+if (!exportMenu.hidePopover) {
+  for (const toggle of document.querySelectorAll('[popovertarget]')) {
+    const menu = document.getElementById(toggle.getAttribute('popovertarget'));
+    document.addEventListener('click', event => {
+      const open = toggle.contains(event.target) && !menu.classList.contains('menu-open');
+      if (!open && menu.contains(event.target) && event.target.closest('[popovertarget]')) return;
+      menu.classList.toggle('menu-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    });
   }
 }
+
+compactLayout.addEventListener('change', adaptWorkspace);
+adaptWorkspace();
+exportMenu.addEventListener('beforetoggle', event => {
+  if (event.newState !== 'open') return;
+  const trigger = $('[popovertarget="export-menu"]').getBoundingClientRect();
+  exportMenu.style.top = Math.max(8, Math.min(trigger.top, window.innerHeight - 108)) + 'px';
+  exportMenu.style.left = Math.min(trigger.right + 8, window.innerWidth - 180) + 'px';
+});
+fileMenu.addEventListener('click', event => {
+  if (!event.target.closest('[data-action], #account-button')) return;
+  exportMenu.hidePopover?.();
+  if (compactLayout.matches) fileMenu.hidePopover?.();
+});
 
 const previousSampleDigests = new Map([
   [696, 'IMwK8vInex1Pau8e5vxXuNHfdl5EI5DpZ8GNzHzOAFQ='],
@@ -2091,12 +2146,7 @@ document.querySelectorAll('[data-action]').forEach((button) => button.addEventLi
   if (action === 'close-register') { closeRegisterDialog(); return; }
   if (action === 'undo') { restoreHistory(historyIndex - 1); return; }
   if (action === 'redo') { restoreHistory(historyIndex + 1); return; }
-  if (action === 'preview') {
-    setPreviewOpen(true, { focus: true });
-    $('#canvas-mode-label').textContent = '预览模式';
-    showToast('已定位到文章预览');
-    return;
-  }
+  if (action === 'preview' || action === 'edit') { setMobileView(action); return; }
   if (action === 'close-preview') {
     setPreviewOpen(false);
     showToast('已收起文章预览');
@@ -2104,7 +2154,7 @@ document.querySelectorAll('[data-action]').forEach((button) => button.addEventLi
   }
   if (action === 'back') { openArticlesDialog(); return; }
   if (action === 'markdown-drawer') {
-    setPreviewOpen(canvasPanel.hidden, { focus: canvasPanel.hidden });
+    setPreviewOpen(canvasPanel.hidden);
     if (canvasPanel.hidden) focusMarkdownInput();
     return;
   }
@@ -2163,6 +2213,7 @@ $('#md-file-input').addEventListener('change', async (event) => {
   captureHistory();
   render();
   scheduleSave();
+  setMobileView('edit');
   showToast(`已导入 ${file.name}`);
   event.target.value = '';
 });
