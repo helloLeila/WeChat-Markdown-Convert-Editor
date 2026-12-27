@@ -66,11 +66,7 @@ assert (a, b) == ("", "中")
 
 联调时，我在容器里单独启动了真实的 \`cube-envd\`。先启动一个常驻进程，记下 PID，断开输出流，再查进程列表。原来的 PID 还在，这时调用 \`connect(pid)\` 就能继续读它的输出。
 
-这个验证有个前提：**同一个沙箱实例，原进程仍在运行。** 如果中途回滚过快照，即使进程列表里又出现了相同的数字，也得先核对它现在指向谁。
-
----
-
-本文改编自 helloLeila 的掘金技术手记 [《AI Infra 云沙箱实践（下）：CubeSandbox 三端 SDK 后台进程管理的设计与实现》](https://juejin.cn/post/7720160295808761865)。`;
+这个验证有个前提：**同一个沙箱实例，原进程仍在运行。** 如果中途回滚过快照，即使进程列表里又出现了相同的数字，也得先核对它现在指向谁。`;
 
 const THEME_ALIASES = Object.freeze({ 'editorial-red': 'editorial-green' });
 let THEMES = {
@@ -2000,6 +1996,7 @@ function setPreviewOpen(open, { focus = false } = {}) {
 const previousSampleDigests = new Map([
   [696, 'IMwK8vInex1Pau8e5vxXuNHfdl5EI5DpZ8GNzHzOAFQ='],
   [1488, 'FaDH3cPG1dKUN3Wq7cxGCs8NvAXHl1ZXb6l+Tg9Z9Tk='],
+  [1832, '9+ygCmDq9vgbew8f0qY6Z/T3zJxTPc8ZLca5PDMS0X8='],
 ]);
 
 async function isPreviousSample(stored) {
