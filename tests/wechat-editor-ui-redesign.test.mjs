@@ -302,7 +302,7 @@ test('editor stylesheet cache version advances with the green action-button syst
   const html = await readFile(new URL('index.html', editorRoot), 'utf8');
 
   assert.match(html, /styles\.css\?v=20261227-2/);
-  assert.match(html, /src\/app\.mjs\?v=20261227-3/);
+  assert.match(html, /src\/app\.mjs\?v=20261227-4/);
 });
 
 test('preview limits phone controls to the optional phone layout', async () => {

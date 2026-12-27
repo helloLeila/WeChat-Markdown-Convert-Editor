@@ -1,5 +1,7 @@
-export const SAMPLE_COVER = 'draft-architecture';
-export const SAMPLE_IMAGE = `/assets/covers/${SAMPLE_COVER}.jpg`;
+export const SAMPLE_COVERS = new Map([
+  ['cubesandbox', 'CubeSandbox 进程管理架构图'],
+  ['draft-architecture', '草稿同步架构图'],
+]);
 
 // Unsplash License https://unsplash.com/license
 // Original images https://images.unsplash.com/photo-{id}
@@ -39,6 +41,11 @@ export function coverChoices(title, body) {
   const choices = groups.sort((a, b) => b.score - a.score).flatMap(({ index }) =>
     [0, 1, 2].map(step => photos[index * 3 + (offset + step) % 3])
   );
-  if (body.includes(`](${SAMPLE_IMAGE})`)) choices.unshift(SAMPLE_COVER);
+  for (const name of SAMPLE_COVERS.keys()) {
+    if (body.includes(`](/assets/covers/${name}.jpg)`)) {
+      choices.unshift(name);
+      break;
+    }
+  }
   return choices;
 }

@@ -278,7 +278,7 @@ test('editor entry busts the toolbar formatter cache after behavior changes', as
     readFile(new URL('src/app.mjs', editorRoot), 'utf8'),
   ]);
 
-  assert.match(html, /src="\/src\/app\.mjs\?v=20261227-3"/);
+  assert.match(html, /src="\/src\/app\.mjs\?v=20261227-4"/);
   assert.match(app, /toolbar-format\.mjs\?v=20260904-8/);
 });
 

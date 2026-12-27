@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { coverChoices, SAMPLE_COVER, SAMPLE_IMAGE } from '../apps/wechat-editor/src/cover-selection.mjs';
+import { coverChoices } from '../apps/wechat-editor/src/cover-selection.mjs';
 import { renderMarkdown } from '../apps/wechat-editor/src/markdown-renderer.mjs';
 import { inlineWechatHtml } from '../apps/wechat-editor/src/wechat-html.mjs';
 
 test('the tutorial diagram previews and uploads from the bundle, with no general local file access', async () => {
   const { createWeChatClient } = await import('../apps/wechat-editor/src/server/wechat-client.mjs');
   const root = new URL('../apps/wechat-editor/', import.meta.url);
+  const sampleCover = 'cubesandbox';
+  const sampleImage = '/assets/covers/cubesandbox.jpg';
   const markdown = (await readFile(new URL('fixtures/theme-preview.md', root), 'utf8')).trimEnd();
   const app = await readFile(new URL('src/app.mjs', root), 'utf8');
   assert.ok(app.includes('const DEFAULT_MARKDOWN = `' + markdown.replaceAll('`', '\\`') + '`;'));
   const { html, title } = renderMarkdown(markdown);
   const content = inlineWechatHtml(html);
-  assert.equal(coverChoices(title, markdown)[0], SAMPLE_COVER);
-  assert.ok(!coverChoices(title, '其他文章').includes(SAMPLE_COVER));
+  assert.equal(coverChoices(title, markdown)[0], sampleCover);
+  assert.ok(!coverChoices(title, '其他文章').includes(sampleCover));
 
   const hosted = 'https://mmbiz.qpic.cn/diagram';
   const calls = [];
@@ -28,20 +30,23 @@ test('the tutorial diagram previews and uploads from the bundle, with no general
       if (path === '/cgi-bin/media/uploadimg') {
         const image = options.body.get('media');
         assert.equal(image.type, 'image/jpeg');
-        const expected = await readFile(new URL('.' + SAMPLE_IMAGE, root));
+        const expected = await readFile(new URL('.' + sampleImage, root));
         assert.deepEqual(Buffer.from(await image.arrayBuffer()), expected);
         return Response.json({ url: hosted });
       }
       const [article] = JSON.parse(options.body).articles;
-      assert.equal(article.content, content.replace(SAMPLE_IMAGE, hosted));
+      assert.equal(article.content, content.replace(sampleImage, hosted));
       return Response.json({ media_id: 'sample' });
     },
   });
   const inspection = await client.inspectImages(content);
   assert.equal(inspection.readyCount, 1);
-  assert.equal(inspection.images[0].source, SAMPLE_IMAGE);
+  assert.equal(inspection.images[0].source, sampleImage);
   await client.addDraft({ title, content });
-  const bad = content.replace(SAMPLE_IMAGE, '/assets/covers/../other.jpg');
+  const previous = content.replace(sampleImage, '/assets/covers/draft-architecture.jpg');
+  assert.equal((await client.inspectImages(previous)).readyCount, 1);
+  assert.equal(coverChoices(title, markdown.replace(sampleImage, '/assets/covers/draft-architecture.jpg'))[0], 'draft-architecture');
+  const bad = content.replace(sampleImage, '/assets/covers/../other.jpg');
   assert.equal((await client.inspectImages(bad)).invalidCount, 1);
   await assert.rejects(client.addDraft({ title, content: bad }), { code: 'IMAGE_URL_UNSUPPORTED' });
   assert.deepEqual(calls, ['/cgi-bin/token', '/cgi-bin/media/uploadimg', '/cgi-bin/draft/add']);
