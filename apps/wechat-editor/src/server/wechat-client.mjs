@@ -1,4 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
+import { SAMPLE_IMAGE } from '../cover-selection.mjs';
+
+const sampleImageFile = new URL('../..' + SAMPLE_IMAGE, import.meta.url);
 const DEFAULT_API_BASE_URL = 'https://api.weixin.qq.com';
 const ERROR_HINTS = {
   40001: 'AppSecret 错误或 access_token 无效，请重新核对 AppID / AppSecret。',
@@ -93,9 +97,17 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     }
   }
 
+  async function fetchContentImage(source, options) {
+    if (source !== SAMPLE_IMAGE) return imageFetch(source, options);
+    const bytes = await readFile(sampleImageFile);
+    return new Response(bytes, {
+      headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.length) },
+    });
+  }
+
   async function uploadContentImage(source) {
     if (isWechatHostedImage(source)) return source;
-    if (!/^https:\/\//i.test(source)) {
+    if (source !== SAMPLE_IMAGE && !/^https:\/\//i.test(source)) {
       throw Object.assign(new Error(ERROR_HINTS.IMAGE_URL_UNSUPPORTED), { code: 'IMAGE_URL_UNSUPPORTED' });
     }
     if (imageCache.has(source)) return imageCache.get(source);
@@ -104,7 +116,7 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
     let lastError;
     for (let attempt = 0; attempt <= IMAGE_RETRY_DELAYS.length; attempt += 1) {
       try {
-        response = await imageFetch(source, { redirect: 'follow' });
+        response = await fetchContentImage(source, { redirect: 'follow' });
         if (response.ok) break;
         lastError = new Error(`HTTP ${response.status}`);
         if (response.status < 500 || attempt === IMAGE_RETRY_DELAYS.length) break;
@@ -152,12 +164,12 @@ export function createWeChatClient({ appId, appSecret, apiBaseUrl = DEFAULT_API_
 
   async function inspectOneImage(source) {
     if (isWechatHostedImage(source)) return { source, status: 'already-hosted', message: '已是微信图片地址，无需上传。' };
-    if (/^\/(?!\/)/.test(source) || /^\.\.?\//.test(source)) return { source, status: 'invalid', message: '本地图片路径无法被微信服务器访问。' };
+    if (source !== SAMPLE_IMAGE && /^(?:\/(?!\/)|\.\.?\/)/.test(source)) return { source, status: 'invalid', message: '本地图片路径无法被微信服务器访问。' };
     if (/^data:/i.test(source)) return { source, status: 'unsupported', message: '不支持 data: 内嵌图片，请使用 HTTPS 图片地址。' };
-    if (!/^https:\/\//i.test(source)) return { source, status: 'unsupported', message: '图片必须使用 HTTPS 公网地址。' };
+    if (source !== SAMPLE_IMAGE && !/^https:\/\//i.test(source)) return { source, status: 'unsupported', message: '图片必须使用 HTTPS 公网地址。' };
     let response;
     try {
-      response = await imageFetch(source, { method: 'HEAD', redirect: 'follow' });
+      response = await fetchContentImage(source, { method: 'HEAD', redirect: 'follow' });
     } catch (error) {
       return { source, status: 'unreachable', message: `${ERROR_HINTS.IMAGE_FETCH_FAILED}（${error.message}）` };
     }

@@ -1,4 +1,4 @@
-import { coverChoices } from './cover-selection.mjs';
+import { coverChoices, SAMPLE_COVER } from './cover-selection.mjs';
 import { verifyReviewDraft } from './review-handoff.mjs';
 import { normalizePastedMarkdown, renderMarkdown } from './markdown-renderer.mjs?v=20260904-3';
 import { formatMarkdownSelection, normalizeLegacyMultilineFormatting } from './toolbar-format.mjs?v=20260904-8';
@@ -6,45 +6,66 @@ import { inlineWechatHtml } from './wechat-html.mjs?v=20261226-2';
 
 const STORAGE_KEY = 'open-wechat-editor:prototype:v1';
 const MASKED_APP_SECRET = '••••••••';
-const DEFAULT_MARKDOWN = `# 把复杂的工作，写成清楚的文章
+const DEFAULT_MARKDOWN = `# 超时之后，草稿建了几份？
 
-真正好用的公众号排版，不应该让作者一直在格式和内容之间来回切换。你只需要负责表达，版式应该稳定地跟随内容。
+假设你点了「创建微信草稿」，等了 20 秒，页面报超时。再点一次，成功了。打开公众号后台，草稿箱里却躺着两篇一模一样的文章。
 
-> 这套“清晰阅读”模板只保留必要的视觉层级：标题、正文、引用、图片和重点。它不会抢走文章本身的注意力。
+![草稿同步架构：服务端分别保存文章和同步任务](/assets/covers/draft-architecture.jpg)
 
-## 01 从 Markdown 开始
-
-左侧是你熟悉的 Markdown。粘贴文章以后，右侧会立即生成接近微信公众号正文宽度的预览。
-
-- 标题层级自动统一
-- 正文保持 16px 与 1.8 倍行高
-- 图片、引用、列表使用固定安全样式
-- 内容自动保存在这台电脑上
-
-![把写作和排版放在同一个工作台](/assets/editorial-cover.svg)
-
-## 02 模板只负责表达方式
-
-模板不修改原始 Markdown。现在默认使用 **清晰阅读**，以后可以复制它，修改主色、字号和间距，再保存为自己的模板。
-
-| 内容 | 当前规则 |
-| --- | --- |
-| 正文 | 16px / 1.8 行高 |
-| 二级标题 | 左侧绿色竖线 |
-| 引用 | 浅绿色背景 |
-| 图片说明 | 13px 灰色居中 |
-
-### 一次配置，后续直接生效
-
-公众号的 AppID、AppSecret、默认作者和封面都从设置读取，不会写死在代码里。创建草稿之后，本地修改可以更新同一个微信草稿。
+先把编辑器的重试保护拿掉，用数组模拟微信草稿箱。只给第一次请求制造一次断线，第二次照常写入并返回草稿 ID。
 
 \`\`\`js
-article.render({ theme: "clear-reading" });
+async function firstRequest(article) {
+  drafts.push(article)
+  throw new Error("响应超时")
+}
 \`\`\`
 
----
+把函数里这两行对调，再跑一遍。两次实验的日志一字不差：第一次超时，第二次成功。只要测试断言的是「最终拿到了草稿 ID」，两次都能通过。
 
-当你确认内容后，再点击“创建微信草稿”。进入微信后台审核时，自动同步会暂停，避免覆盖你最后的手工调整。`;
+## 看一眼数组长度
+
+| 断线时机 | 首次超时后 | 重试成功后 |
+| --- | --- | --- |
+| 写入前 | 0 | 1 |
+| 写入后 | 1 | **2** |
+
+编辑器调用 \`draft/add\` 创建草稿。微信在响应里返回 \`media_id\`，后续改稿要带着这个 ID 调用 \`draft/update\`。第二次创建成功拿到的 ID，只能找到第二篇。第一篇从此留在草稿箱里，连错别字都停在第一次提交时的样子。
+
+> 如果把超时从 20 秒调到 60 秒，能分清这两种情况吗？
+
+只要响应有可能丢失，等多久都会碰到同一个问题。光凭这条日志，编辑器分不清请求去到哪一步。
+
+## 为什么加了锁还会重复？
+
+同一个进程里，两个请求同时执行同一项任务，可以让它们等同一个 Promise。任务结束时，再从 \`Map\` 里删掉它。
+
+麻烦恰好出在删掉之后。作者看见超时，顺手改了个标点，又点了一次同步。上一个 Promise 已经结束，文章版本号也从 17 变成了 18。如果只按「文章 ID + 版本号」去重，这次请求照样能通过。
+
+再看架构图下面的两份记录。文章文件 \`articles.json\` 保存当前正文、版本号和已知的草稿 ID。任务文件 \`sync-tasks.json\` 保留上次提交的内容和执行状态。
+
+创建结果存疑时，同步服务把任务记为 \`submitted_unknown\`，暂停自动同步。下次入队先按**文章 ID** 查上一次创建有没有结果，再看版本号。这样，第 17 版留下的任务就能拦住第 18 版的重复创建。
+
+## 第 17 版的回信，第 18 版的正文
+
+再换个时序。第 17 版发出后，作者改完第 18 版，这时第 17 版的响应才到，带回了草稿 ID。
+
+整条响应丢掉，下次同步就可能再建一篇。整条响应照收，第 18 版又会被误标成已同步。编辑器把这次结果分两处记：
+
+- 文章保留草稿 ID，正文仍是第 18 版，状态设为待同步。
+- 第 17 版的任务标为 \`stale\`。下次同步沿用刚收到的 ID，更新原稿。
+
+**草稿 ID 决定更新哪一篇，版本号用来判断这次提交是否已经过时。**
+
+## 给测试补一条断言
+
+恢复编辑器的重试保护，再跑开头的实验。让模拟服务先写入再断线，接着改掉标题，重新提交。除了检查编辑器有没有拦住第二次请求，再补一行：
+
+\`\`\`js
+assert.equal(drafts.length, 1)
+\`\`\`
+
+把断线挪回写入前，预期长度就得改成 0。编辑器仍会暂停。防止多建一篇的代价就落在这里：即使草稿箱里一篇都没有，作者也得去核对一次。`;
 
 const THEME_ALIASES = Object.freeze({ 'editorial-red': 'editorial-green' });
 let THEMES = {
@@ -106,7 +127,6 @@ function archiveGuestDraft() {
     return false;
   }
 }
-let lastImageInspection = { count: 0, uniqueCount: 0, readyCount: 0, invalidCount: 0, pendingCount: 0, images: [] };
 let pendingThemeId = null;
 
 function toRuntimeTheme(theme = {}) {
@@ -620,12 +640,12 @@ function populateThemeOptions() {
   }
 }
 
-function updateImageStatus(result = lastImageInspection) {
-  lastImageInspection = result;
+function updateImageStatus(result) {
   const status = $('#image-status');
   if (!status) return;
-  if (!result.uniqueCount) {
-    status.textContent = '图片 0 · 未检查';
+  if (!result?.uniqueCount) {
+    const sources = Array.from(preview.querySelectorAll('img[src]'), image => image.getAttribute('src'));
+    status.textContent = `图片 ${new Set(sources).size} · 未检查`;
     status.className = 'image-status';
     return;
   }
@@ -904,7 +924,7 @@ async function loadArticleWorkspace({ initial = false } = {}) {
     const preferred = articleList.find((article) => article.id === stored?.articleId) || articleList[0];
     if (stored && !stored.articleId && !currentArticleId && typeof stored.markdown === 'string' && !isReviewArticle(stored)) {
       if (hasBlankDraft()) startBlankArticle();
-      else await persistCurrentArticle();
+      else if (markdownValue() !== DEFAULT_MARKDOWN || documentTitle.value) await persistCurrentArticle();
     } else if (isReviewArticle(preferred) || (!preferred && isReviewArticle(stored))) {
       startBlankArticle();
     } else if (preferred) {
@@ -1213,6 +1233,7 @@ function render() {
   currentRender = { ...rendered, html: inlineWechatHtml(rendered.html, getTheme()) };
   preview.innerHTML = `<article class="wechat-article">${currentRender.html}</article>`;
   preview.classList.toggle('is-empty', !markdownValue().trim());
+  updateImageStatus();
   bindPreviewComponents();
   updateMeta();
 }
@@ -1462,7 +1483,7 @@ async function inspectWechatImages({ silent = false } = {}) {
   const article = buildWechatArticle();
   try {
     const result = await apiFetch('/api/wechat/images/inspect', { method: 'POST', body: JSON.stringify({ content: article.content }), allowOkFalse: true });
-    updateImageStatus(result);
+    if (article.content === currentRender.html) updateImageStatus(result);
     if (result.invalidCount) {
       const failed = result.images.filter((image) => image.status !== 'ready' && image.status !== 'already-hosted');
       const first = failed[0];
@@ -1472,7 +1493,6 @@ async function inspectWechatImages({ silent = false } = {}) {
     if (!silent) showToast(result.uniqueCount ? `图片检查完成：${result.readyCount} 张可同步` : '正文没有图片');
     return result;
   } catch (error) {
-    if (!lastImageInspection.uniqueCount && error.code !== 'ARTICLE_REQUIRED') updateImageStatus({ ...lastImageInspection, invalidCount: 1 });
     if (!silent) showToast(error.message);
     throw error;
   }
@@ -1616,7 +1636,8 @@ function suggestCover() {
   coverPreview.src = '/assets/covers/' + candidate + '.jpg';
   coverPreview.hidden = discardCover.hidden = false;
   chooseCover.textContent = '换一张';
-  coverMessage.textContent = 'Unsplash · 确认同步时将使用这张封面';
+  const source = candidate === SAMPLE_COVER ? '草稿同步架构图' : 'Unsplash';
+  coverMessage.textContent = source + ' · 确认同步时将使用这张封面';
 }
 
 chooseCover.onclick = suggestCover;
@@ -1971,8 +1992,17 @@ function setPreviewOpen(open, { focus = false } = {}) {
   }
 }
 
-function loadMarkdown() {
-  const stored = getState();
+async function isPreviousSample(stored) {
+  if (stored?.articleId || stored?.localDraftId || stored?.wechat?.mediaId || stored?.wechat?.cover) return false;
+  if (stored?.wechat?.status && stored.wechat.status !== 'local-only') return false;
+  if (typeof stored?.markdown !== 'string' || stored.markdown.length !== 696 || !globalThis.crypto?.subtle) return false;
+  if (stored.title && stored.title !== stored.markdown.split('\n', 1)[0].slice(2)) return false;
+  // Match the complete, unedited previous sample, including its whitespace.
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stored.markdown));
+  return btoa(String.fromCharCode(...new Uint8Array(digest))) === 'IMwK8vInex1Pau8e5vxXuNHfdl5EI5DpZ8GNzHzOAFQ=';
+}
+
+function loadMarkdown(stored = getState()) {
   if (isReviewArticle(stored)) {
     startBlankArticle();
     return;
@@ -2236,13 +2266,19 @@ async function initializeEditor() {
   input.readOnly = true;
   documentTitle.readOnly = true;
   await loadAuthSession();
-  loadMarkdown();
+  const stored = getState();
+  if (await isPreviousSample(stored)) {
+    pendingThemeId = stored.theme;
+    if (stored.theme) themeSelect.value = normalizeThemeId(stored.theme);
+    loadMarkdown(null);
+  } else {
+    loadMarkdown(stored);
+  }
   captureHistory();
   render();
   setPreviewWidth('fit');
   setPreviewZoom(100);
   updateSyncAction();
-  updateImageStatus();
   input.readOnly = false;
   documentTitle.readOnly = false;
   if (!guestMode()) await Promise.all([loadRuntimeConfig(), loadThemes()]);

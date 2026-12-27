@@ -1,5 +1,51 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { coverChoices, SAMPLE_COVER, SAMPLE_IMAGE } from '../apps/wechat-editor/src/cover-selection.mjs';
+import { renderMarkdown } from '../apps/wechat-editor/src/markdown-renderer.mjs';
+import { inlineWechatHtml } from '../apps/wechat-editor/src/wechat-html.mjs';
+
+test('the tutorial diagram previews and uploads from the bundle, with no general local file access', async () => {
+  const { createWeChatClient } = await import('../apps/wechat-editor/src/server/wechat-client.mjs');
+  const root = new URL('../apps/wechat-editor/', import.meta.url);
+  const markdown = (await readFile(new URL('fixtures/theme-preview.md', root), 'utf8')).trimEnd();
+  const app = await readFile(new URL('src/app.mjs', root), 'utf8');
+  assert.ok(app.includes('const DEFAULT_MARKDOWN = `' + markdown.replaceAll('`', '\\`') + '`;'));
+  const { html, title } = renderMarkdown(markdown);
+  const content = inlineWechatHtml(html);
+  assert.equal(coverChoices(title, markdown)[0], SAMPLE_COVER);
+  assert.ok(!coverChoices(title, '其他文章').includes(SAMPLE_COVER));
+
+  const hosted = 'https://mmbiz.qpic.cn/diagram';
+  const calls = [];
+  const client = createWeChatClient({
+    appId: 'mock', appSecret: crypto.randomUUID(),
+    imageFetch() { throw new Error('Unexpected external download'); },
+    async fetchImpl(url, options) {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path === '/cgi-bin/token') return Response.json({ access_token: crypto.randomUUID() });
+      if (path === '/cgi-bin/media/uploadimg') {
+        const image = options.body.get('media');
+        assert.equal(image.type, 'image/jpeg');
+        const expected = await readFile(new URL('.' + SAMPLE_IMAGE, root));
+        assert.deepEqual(Buffer.from(await image.arrayBuffer()), expected);
+        return Response.json({ url: hosted });
+      }
+      const [article] = JSON.parse(options.body).articles;
+      assert.equal(article.content, content.replace(SAMPLE_IMAGE, hosted));
+      return Response.json({ media_id: 'sample' });
+    },
+  });
+  const inspection = await client.inspectImages(content);
+  assert.equal(inspection.readyCount, 1);
+  assert.equal(inspection.images[0].source, SAMPLE_IMAGE);
+  await client.addDraft({ title, content });
+  const bad = content.replace(SAMPLE_IMAGE, '/assets/covers/../other.jpg');
+  assert.equal((await client.inspectImages(bad)).invalidCount, 1);
+  await assert.rejects(client.addDraft({ title, content: bad }), { code: 'IMAGE_URL_UNSUPPORTED' });
+  assert.deepEqual(calls, ['/cgi-bin/token', '/cgi-bin/media/uploadimg', '/cgi-bin/draft/add']);
+});
 
 test('wechat client inspects image URLs with deduplication and actionable statuses', async () => {
   const { createWeChatClient } = await import('../apps/wechat-editor/src/server/wechat-client.mjs');

@@ -1,3 +1,6 @@
+export const SAMPLE_COVER = 'draft-architecture';
+export const SAMPLE_IMAGE = `/assets/covers/${SAMPLE_COVER}.jpg`;
+
 // Unsplash License https://unsplash.com/license
 // Original images https://images.unsplash.com/photo-{id}
 const topics = [
@@ -33,7 +36,9 @@ export function coverChoices(title, body) {
     score: Number(pattern.test(title)) * 2 + Number(pattern.test(excerpt)),
   }));
   const offset = Array.from(title).reduce((sum, char) => sum + char.codePointAt(0), 0) % 3;
-  return groups.sort((a, b) => b.score - a.score).flatMap(({ index }) =>
+  const choices = groups.sort((a, b) => b.score - a.score).flatMap(({ index }) =>
     [0, 1, 2].map(step => photos[index * 3 + (offset + step) % 3])
   );
+  if (body.includes(`](${SAMPLE_IMAGE})`)) choices.unshift(SAMPLE_COVER);
+  return choices;
 }
