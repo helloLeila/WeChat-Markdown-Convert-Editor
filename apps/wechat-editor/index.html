@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#3a705e" />
     <title>公众号编辑器 · 本机工作台</title>
-    <link rel="stylesheet" href="/styles.css?v=20261227-6" />
+    <link rel="stylesheet" href="/styles.css?v=20261227-7" />
   </head>
   <body>
     <div class="app-shell">
@@ -44,6 +44,13 @@
       </nav>
       <header class="app-bar">
         <div class="document-titlebar">
+          <button type="button" class="sidebar-toggle" aria-controls="file-menu" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="18" rx="3"/>
+              <path d="M9 3v18"/>
+              <path class="sidebar-chevron" d="m17 9-3 3 3 3"/>
+            </svg>
+          </button>
           <button class="menu-toggle" popovertarget="file-menu" aria-label="文件与账号">
             <svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h12"/></svg>
           </button>
@@ -327,6 +334,6 @@
         <div class="article-list" id="article-list"></div>
       </form>
     </dialog>
-    <script type="module" src="/src/app.mjs?v=20261227-6"></script>
+    <script type="module" src="/src/app.mjs?v=20261227-7"></script>
   </body>
 </html>

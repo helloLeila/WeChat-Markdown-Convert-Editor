@@ -1599,7 +1599,7 @@ select:not([multiple]):disabled { cursor: not-allowed; background-color: #f3f6f4
   #export-menu.menu-open { position: fixed; inset: 35% auto auto 80px; z-index: 20; background: white; }
   #file-menu.menu-open { z-index: 19; }
 }
-#file-menu button, .menu-toggle, .mobile-switch button, .bar-actions button,
+#file-menu button, .menu-toggle, .sidebar-toggle, .mobile-switch button, .bar-actions button,
 .canvas-header button, .top-editor-toolbar [data-action="markdown-drawer"] {
   display: inline-flex;
   align-items: center;
@@ -1642,6 +1642,14 @@ select:not([multiple]):disabled { cursor: not-allowed; background-color: #f3f6f4
   border-color: var(--workspace-line);
 }
 .app-bar .menu-toggle, .mobile-switch { display: none; }
+.app-shell.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.sidebar-collapsed #file-menu:not([popover]) { display: none; }
+.sidebar-toggle { flex: none; width: 34px; height: 34px; margin-left: -6px; }
+.sidebar-toggle svg { width: 20px; height: 20px; }
+.sidebar-toggle[aria-expanded="false"] .sidebar-chevron {
+  transform-origin: 15.5px 12px;
+  transform: scaleX(-1);
+}
 .document-titlebar { flex: 1; gap: 12px; }
 .document-titlebar .document-title-input {
   field-sizing: content;
@@ -1801,6 +1809,7 @@ select:not([multiple]):disabled { cursor: not-allowed; background-color: #f3f6f4
   }
   .app-bar { height: auto; padding: 6px 12px 10px; flex-wrap: wrap; gap: 6px; }
   .app-bar .menu-toggle { display: inline-flex; flex: none; width: 32px; height: 38px; }
+  .app-bar .sidebar-toggle { display: none; }
   .document-titlebar { flex: 1 0 100%; }
   .document-titlebar .document-title-input { padding: 0 4px; flex: 1; }
   .app-bar .save-status { font-size: 11px; }

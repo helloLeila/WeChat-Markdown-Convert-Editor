@@ -1984,8 +1984,33 @@ function setPreviewWidth(width) {
 const compactLayout = window.matchMedia('(max-width: 680px)');
 const fileMenu = $('#file-menu');
 const exportMenu = $('#export-menu');
+const sidebarToggle = $('.sidebar-toggle');
+const sidebarPreference = STORAGE_KEY + ':sidebarCollapsed';
 const previewToggle = $('[data-action="markdown-drawer"]');
 const mobileButtons = document.querySelectorAll('.mobile-switch button');
+
+function setSidebarCollapsed(collapsed) {
+  $('.app-shell').classList.toggle('sidebar-collapsed', collapsed);
+  sidebarToggle.title = collapsed ? '展开侧栏' : '收起侧栏';
+  sidebarToggle.setAttribute('aria-label', sidebarToggle.title);
+  sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+}
+
+try {
+  setSidebarCollapsed(localStorage.getItem(sidebarPreference) === 'true');
+} catch { /* Use the default layout when storage is unavailable. */ }
+
+sidebarToggle.addEventListener('click', () => {
+  const collapsed = sidebarToggle.getAttribute('aria-expanded') === 'true';
+  const ratio = scrollRatio(input);
+  exportMenu.hidePopover?.();
+  setSidebarCollapsed(collapsed);
+  applyScrollRatio(input, ratio);
+  if (!canvasPanel.hidden) applyScrollRatio(previewScrollElement(), ratio);
+  try {
+    localStorage.setItem(sidebarPreference, String(collapsed));
+  } catch { /* The current tab still keeps the selected layout. */ }
+});
 
 function setPreviewOpen(open) {
   const ratio = scrollRatio(input);
