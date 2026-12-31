@@ -1,8 +1,8 @@
 import { coverChoices, SAMPLE_COVERS } from './cover-selection.mjs';
 import { verifyReviewDraft } from './review-handoff.mjs';
-import { normalizePastedMarkdown, renderMarkdown } from './markdown-renderer.mjs?v=20260904-3';
+import { normalizePastedMarkdown, renderMarkdown } from './markdown-renderer.mjs?v=20261228-1';
 import { formatMarkdownSelection, normalizeLegacyMultilineFormatting } from './toolbar-format.mjs?v=20260904-8';
-import { inlineWechatHtml } from './wechat-html.mjs?v=20261226-2';
+import { inlineWechatHtml } from './wechat-html.mjs?v=20261228-1';
 
 const STORAGE_KEY = 'open-wechat-editor:prototype:v1';
 const MASKED_APP_SECRET = '••••••••';
@@ -1173,7 +1173,7 @@ function restoreHistory(nextIndex) {
 
 function componentInfo(element) {
   const tag = element?.tagName?.toLowerCase();
-  if (tag === 'h1' || tag === 'h2' || tag === 'h3') return { name: '标题', icon: 'H', path: `article / ${tag}` };
+  if (/^h[1-6]$/.test(tag)) return { name: '标题', icon: 'H', path: `article / ${tag}` };
   if (tag === 'blockquote') return { name: '引用', icon: '“', path: 'article / blockquote' };
   if (tag === 'figure') return { name: '图片', icon: '▧', path: 'article / figure' };
   if (tag === 'hr') return { name: '分割线', icon: '—', path: 'article / hr' };
@@ -1216,7 +1216,7 @@ function selectComponent(element) {
 function bindPreviewComponents() {
   const article = preview.querySelector('.wechat-article');
   if (!article) return;
-  const components = article.querySelectorAll('h1, h2, h3, p, blockquote, figure, hr, ul, ol, table, pre');
+  const components = article.querySelectorAll('h1, h2, h3, h4, h5, h6, p, blockquote, figure, hr, ul, ol, table, pre');
   components.forEach((element, index) => {
     element.dataset.componentIndex = String(index);
     element.addEventListener('click', (event) => {

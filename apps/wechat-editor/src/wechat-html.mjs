@@ -64,7 +64,17 @@ export function inlineWechatHtml(source = '', theme = {}) {
   let html = String(source);
   html = replaceOpeningTag(html, 'h1', `margin:0 0 ${paragraph + 4}px;color:${heading};font-size:${h1Size}px;line-height:1.28;font-weight:700;${title}`);
   html = replaceOpeningTag(html, 'h2', `margin:${section}px 0 13px;font-size:${h2Size}px;line-height:1.35;font-weight:700;${chapter}`);
-  html = replaceOpeningTag(html, 'h3', `margin:23px 0 9px;color:${technical ? primary : heading};font-size:${h3Size}px;line-height:1.5;font-weight:700;text-align:left;${body}`);
+  const subheadingColor = technical ? primary : heading;
+  const smallHeadingSize = Math.min(bodySize, h3Size);
+  const subheadings = [
+    ['h3', 23, 9, h3Size, 700],
+    ['h4', 20, 8, smallHeadingSize, 700],
+    ['h5', 18, 7, smallHeadingSize, 600],
+    ['h6', 16, 6, Math.max(12, smallHeadingSize - 1), 600],
+  ];
+  for (const [tag, top, bottom, size, weight] of subheadings) {
+    html = replaceOpeningTag(html, tag, `margin:${top}px 0 ${bottom}px;color:${subheadingColor};font-size:${size}px;line-height:1.5;font-weight:${weight};text-align:left;${body}`);
+  }
   html = replaceOpeningTag(html, 'p', `margin:0 0 ${paragraph}px;color:${text};font-size:${bodySize}px;line-height:${lineHeight};text-align:left;${body}`);
   html = addStyleToTag(html, 'strong', `color:${primary};font-weight:750`);
   html = addStyleToTag(html, 'em', 'font-style:italic');

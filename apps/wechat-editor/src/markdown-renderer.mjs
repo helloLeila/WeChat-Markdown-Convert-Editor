@@ -98,7 +98,7 @@ function stripMarkdown(source = '') {
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^ {0,3}#{1,6}[^\S\r\n]+/gm, '')
     .replace(/^>\s?/gm, '')
     .replace(/^[-*+]\s+/gm, '')
     .replace(/^\d+\.\s+/gm, '')
@@ -120,6 +120,8 @@ function splitTableRow(line = '') {
     .split('|')
     .map((cell) => cell.trim());
 }
+
+const HEADING_PATTERN = /^ {0,3}(#{1,6})\s+(.+)$/;
 
 export function renderMarkdown(source = '') {
   const lines = String(source).replaceAll('\r\n', '\n').split('\n');
@@ -151,7 +153,7 @@ export function renderMarkdown(source = '') {
       continue;
     }
 
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    const heading = line.match(HEADING_PATTERN);
     if (heading) {
       const level = heading[1].length;
       if (level === 1 && !title) title = stripMarkdown(heading[2]);
@@ -237,7 +239,8 @@ export function renderMarkdown(source = '') {
     while (
       index < lines.length &&
       lines[index].trim() &&
-      !/^(?:#{1,3}\s+|```|>\s?|\s*[-*+]\s+|\s*\d+\.\s+|\s*(?:---+|___+|\*\*\*+)\s*$)/.test(lines[index]) &&
+      !HEADING_PATTERN.test(lines[index]) &&
+      !/^(?:```|>\s?|\s*[-*+]\s+|\s*\d+\.\s+|\s*(?:---+|___+|\*\*\*+)\s*$)/.test(lines[index]) &&
       !(lines[index].includes('|') && index + 1 < lines.length && isTableDivider(lines[index + 1]))
     ) {
       paragraph.push(lines[index].trim());

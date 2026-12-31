@@ -14,6 +14,27 @@ for (const id of ['clear-reading', 'editorial-green', 'tech-blue']) {
   themes[id] = toRuntimeTheme(JSON.parse(await readFile(file, 'utf8')));
 }
 
+test('levels four through six start new blocks and keep their styles in the preview and draft', () => {
+  const source = '# 主标题\n正文\n#### 清单和文档怎么读\n\n- 列表项\n  ##### **示例**\n###### 说明\n### 下一节';
+  const rendered = renderMarkdown(source);
+  assert.equal(rendered.title, '主标题');
+  assert.doesNotMatch(rendered.plainText, /#/);
+  assert.equal(rendered.html, [
+    '<h1>主标题</h1>', '<p>正文</p>', '<h4>清单和文档怎么读</h4>',
+    '<ul><li>列表项</li></ul>', '<h5><strong>示例</strong></h5>', '<h6>说明</h6>', '<h3>下一节</h3>',
+  ].join('\n'));
+  for (const theme of Object.values(themes)) {
+    const { html } = renderArticle({ markdown: source, theme });
+    assert.equal(html, inlineWechatHtml(rendered.html, theme));
+    assert.deepEqual([...html.matchAll(/<h([456]) style="[^"]*font-size:\d+px[^"]*font-weight:\d+/g)].map(match => match[1]), ['4', '5', '6']);
+  }
+});
+
+test('hashes in fenced code, text without a separator and seven hashes stay literal', () => {
+  const source = '```\n#### 原样代码\n```\n####标签\n####### 普通文本';
+  assert.equal(renderMarkdown(source).html, '<pre><code>#### 原样代码</code></pre>\n<p>####标签<br>####### 普通文本</p>');
+});
+
 test('built-in layouts carry heading, paragraph, quote and rule styling into standalone HTML', () => {
   const clear = inlineWechatHtml(raw, themes['clear-reading']);
   assert.match(clear, /<h2 style="[^"]*border-left:4px solid #176b5b/);
